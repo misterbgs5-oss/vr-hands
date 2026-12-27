@@ -214,7 +214,7 @@ async function start() {
   try {
     $('model').textContent = 'Загрузка модели (2 руки)...';
     const hands = new Hands({ locateFile: f => 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/' + f });
-    hands.setOptions({ maxNumHands: MAX_HANDS, modelComplexity: 0, minDetectionConfidence: 0.5, minTrackingConfidence: 0.4 });
+    hands.setOptions({ maxNumHands: MAX_HANDS, modelComplexity: 0, minDetectionConfidence: 0.35, minTrackingConfidence: 0.25 });
     let lastSrc = video;
     hands.onResults(r => {
       const list = r.multiHandLandmarks || [];
