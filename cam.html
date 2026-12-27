@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Камера рук</title>
+<style>
+body{margin:0;padding:16px;background:#10243a;color:#fff;font:18px/1.4 sans-serif;text-align:center}
+video{width:240px;max-width:100%;border:2px solid #ffd23f}
+#err{color:#ff8a80;white-space:pre-wrap}
+</style>
+<video id="video" playsinline muted autoplay></video>
+<p id="model">Загрузка модели...</p>
+<p id="camera">Камера выключена</p>
+<p id="link">Подключение к ПК...</p>
+<p id="hand"></p>
+<p id="err"></p>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
+<script>
+const MAX_HANDS = 1;            // поменяйте на 2 для двух рук
+const FPS = 15;
+const FACING = 'environment';   // 'user' = фронтальная камера
+const $ = id => document.getElementById(id);
+const fail = t => $('err').textContent = t;
+let ws;
+
+function connect() {
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?role=cam');
+  ws.onopen = () => $('link').textContent = 'Подключено к ПК';
+  ws.onclose = () => { $('link').textContent = 'Нет связи с ПК, переподключаюсь...'; setTimeout(connect, 2000); };
+}
+
+async function start() {
+  connect();
+  if (!window.Hands) return fail('MediaPipe не загрузился. Нужен интернет.');
+  if (!navigator.mediaDevices) return fail('Камера недоступна: откройте страницу по HTTPS.');
+  const video = $('video');
+  try {
+    video.srcObject = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { width: { ideal: 320 }, height: { ideal: 240 }, facingMode: FACING, frameRate: { ideal: FPS } }
+    });
+    await video.play();
+    $('camera').textContent = 'Камера включена';
+  } catch (e) { return fail('Ошибка камеры: ' + e.name + ' ' + e.message); }
+
+  try {
+    const hands = new Hands({ locateFile: f => 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/' + f });
+    hands.setOptions({ maxNumHands: MAX_HANDS, modelComplexity: 0, minDetectionConfidence: 0.6, minTrackingConfidence: 0.5 });
+    hands.onResults(r => {
+      const list = r.multiHandLandmarks || [];
+      $('hand').textContent = list.length ? 'Руку вижу' : 'Покажите руку камере';
+      if (ws.readyState !== 1 || ws.bufferedAmount > 4096) return;
+      ws.send(JSON.stringify({
+        a: video.videoHeight / video.videoWidth,
+        h: list.map(p => p.map(q => [+q.x.toFixed(3), +q.y.toFixed(3), +q.z.toFixed(3)]))
+      }));
+    });
+    await hands.initialize();
+    $('model').textContent = 'Модель готова';
+    // следующий кадр берём только после обработки предыдущего
+    (async function tick() {
+      const t = performance.now();
+      try { await hands.send({ image: video }); } catch (e) { fail('Ошибка распознавания: ' + e.message); }
+      setTimeout(tick, Math.max(0, 1000 / FPS - (performance.now() - t)));
+    })();
+  } catch (e) { fail('Ошибка модели: ' + e.message); }
+}
+
+// не даём экрану погаснуть
+const awake = () => navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {});
+document.addEventListener('click', awake);
+document.addEventListener('visibilitychange', awake);
+awake();
+start();
+</script>
+</html>
