@@ -1,10 +1,18 @@
 #!/usr/bin/env python3
-import asyncio, base64, hashlib, os, struct
+import asyncio, base64, hashlib, os, socket, struct
 
 PORT = int(os.environ.get("PORT", 10000))
 DIR = os.path.dirname(os.path.abspath(__file__))
 PAGES = {"/": "vr.html", "/vr.html": "vr.html", "/cam.html": "cam.html", "/solo.html": "solo.html"}
 viewers = set()
+
+def set_nodelay(writer):
+    sock = writer.get_extra_info("socket")
+    if sock:
+        try:
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except OSError:
+            pass
 
 def frame(data, op=1):
     n = len(data)
@@ -12,10 +20,12 @@ def frame(data, op=1):
     return head + data
 
 async def websocket(reader, writer, key, role):
+    set_nodelay(writer)
     accept = base64.b64encode(hashlib.sha1(
         (key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
     writer.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
                   "Connection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n" % accept).encode())
+    await writer.drain()
     if role == "vr":
         viewers.add(writer)
     print("Подключён:", role, flush=True)
@@ -33,11 +43,19 @@ async def websocket(reader, writer, key, role):
                 break
             if op == 9:
                 writer.write(frame(data, 10))
+                await writer.drain()
             elif op == 1 and role == "cam":
                 out = frame(data)
+                dead = []
                 for v in list(viewers):
-                    if v.transport.get_write_buffer_size() < 4096:
-                        v.write(out)
+                    try:
+                        # Не копим старые кадры — отдаём только если буфер свободен
+                        if v.transport.get_write_buffer_size() < 2048:
+                            v.write(out)
+                    except Exception:
+                        dead.append(v)
+                for v in dead:
+                    viewers.discard(v)
     finally:
         viewers.discard(writer)
         print("Отключён:", role, flush=True)
@@ -71,7 +89,7 @@ async def handle(reader, writer):
 
 async def main():
     server = await asyncio.start_server(handle, "0.0.0.0", PORT)
-    print(f"Сервер запущен на 0.0.0.0:{PORT} (HTTP)", flush=True)
+    print(f"Сервер запущен на 0.0.0.0:{PORT} (HTTP, TCP_NODELAY)", flush=True)
     async with server:
         await server.serve_forever()
 
