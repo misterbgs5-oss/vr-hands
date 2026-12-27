@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-import asyncio, base64, hashlib, os, socket, struct
+import asyncio, base64, hashlib, json, os, socket, struct
 
 PORT = int(os.environ.get("PORT", 10000))
 DIR = os.path.dirname(os.path.abspath(__file__))
 PAGES = {"/": "vr.html", "/vr.html": "vr.html", "/cam.html": "cam.html", "/solo.html": "solo.html"}
 viewers = set()
+last_cfg = None
 
 def set_nodelay(writer):
     sock = writer.get_extra_info("socket")
@@ -20,6 +21,7 @@ def frame(data, op=1):
     return head + data
 
 async def websocket(reader, writer, key, role):
+    global last_cfg
     set_nodelay(writer)
     accept = base64.b64encode(hashlib.sha1(
         (key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
@@ -28,6 +30,8 @@ async def websocket(reader, writer, key, role):
     await writer.drain()
     if role == "vr":
         viewers.add(writer)
+        if last_cfg:
+            writer.write(frame(last_cfg))
     print("Подключён:", role, flush=True)
     try:
         while True:
@@ -45,11 +49,17 @@ async def websocket(reader, writer, key, role):
                 writer.write(frame(data, 10))
                 await writer.drain()
             elif op == 1 and role == "cam":
+                if b'"cfg"' in data:
+                    try:
+                        parsed = json.loads(data.decode("utf-8"))
+                        if "cfg" in parsed and len(parsed) == 1:
+                            last_cfg = data
+                    except Exception:
+                        pass
                 out = frame(data)
                 dead = []
                 for v in list(viewers):
                     try:
-                        # Не копим старые кадры — отдаём только если буфер свободен
                         if v.transport.get_write_buffer_size() < 2048:
                             v.write(out)
                     except Exception:
