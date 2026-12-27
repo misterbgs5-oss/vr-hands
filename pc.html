@@ -101,17 +101,18 @@ canvas {
         <button id="calBtn">Калибровка камеры</button>
       </div>
       <div class="row">
+        <button id="headTrackBtn" class="on">Вращение головы: ВКЛ</button>
         <button id="frontBtn" class="on">Камера: на шлеме</button>
         <button id="mirrorBtn" class="on">Зеркало X: ВКЛ</button>
         <button id="invZBtn">Глубина: ОБЫЧН.</button>
       </div>
       <div style="margin:6px 0">
-        <label>Предугадывание рук (против задержки): <b id="predVal">75 мс</b></label>
-        <input type="range" id="predRange" min="0" max="180" step="5" value="75">
+        <label>Предугадывание ладони (0 = максимально плавно): <b id="predVal">0 мс</b></label>
+        <input type="range" id="predRange" min="0" max="120" step="5" value="0">
       </div>
       <div style="margin:6px 0">
-        <label>Расстояние между глазами (против двоения): <b id="eyeVal">16 мм</b></label>
-        <input type="range" id="eyeRange" min="0" max="40" step="2" value="16">
+        <label>Расстояние между глазами (против двоения): <b id="eyeVal">10 мм</b></label>
+        <input type="range" id="eyeRange" min="0" max="36" step="2" value="10">
       </div>
       <div style="margin:6px 0">
         <label>Угол обзора VR (FOV): <b id="fovVal">70°</b></label>
@@ -135,14 +136,14 @@ canvas {
 
 <script>
 const $ = id => document.getElementById(id);
-const cfg = { front: -1, mirror: 1, invZ: 1, cx: 0.5, cy: 0.5, cs: 0.16, eye: 0.016, fov: 70, pred: 75 };
+const cfg = { front: -1, mirror: 1, invZ: 1, cx: 0.5, cy: 0.5, cs: 0.16, eye: 0.010, fov: 70, pred: 0, headTrack: 1 };
 const BONES = [0,1,1,2,2,3,3,4,0,5,5,6,6,7,7,8,5,9,9,10,10,11,11,12,9,13,13,14,14,15,15,16,13,17,0,17,17,18,18,19,19,20];
 const CUBE_COLORS = ['#ff5252', '#ffd23f', '#4cff88', '#d66bff'];
 const HAND_COLORS = ['#7ae3ff', '#d6a6ff'];
 
 let ws = null, topZ = 10, lastVrT = 0;
 let lastImg = new Image(), hasImg = false, lastHands = [null, null];
-let lastVr = { fps: 0, yaw: 0, cubes: [[-0.45,1.32,-0.92],[-0.15,1.32,-0.92],[0.15,1.32,-0.92],[0.45,1.32,-0.92]], hands: [], pad: null };
+let lastVr = { fps: 0, yaw: 0, cubes: [[-0.45,1.32,-0.95],[-0.15,1.32,-0.95],[0.15,1.32,-0.95],[0.45,1.32,-0.95]], hands: [], pad: null };
 
 document.querySelectorAll('.win').forEach(win => {
   const head = win.querySelector('.win-head');
@@ -169,6 +170,8 @@ $('tileBtn').onclick = () => {
 };
 
 function syncUi() {
+  $('headTrackBtn').textContent = 'Вращение головы: ' + (cfg.headTrack ? 'ВКЛ' : 'ВЫКЛ');
+  $('headTrackBtn').classList.toggle('on', !!cfg.headTrack);
   $('mirrorBtn').textContent = 'Зеркало X: ' + (cfg.mirror === 1 ? 'ВКЛ' : 'ВЫКЛ');
   $('mirrorBtn').classList.toggle('on', cfg.mirror === 1);
   $('invZBtn').textContent = 'Глубина: ' + (cfg.invZ === -1 ? 'ИНВЕРТ' : 'ОБЫЧН.');
@@ -178,7 +181,7 @@ function syncUi() {
   const mm = Math.round(cfg.eye * 1000);
   $('eyeRange').value = mm; $('eyeVal').textContent = mm + ' мм';
   $('fovRange').value = cfg.fov; $('fovVal').textContent = cfg.fov + '°';
-  const pred = cfg.pred ?? 75;
+  const pred = cfg.pred ?? 0;
   $('predRange').value = pred; $('predVal').textContent = pred + ' мс';
 }
 
@@ -276,8 +279,7 @@ function connect() {
       if (m.preview) { lastImg.onload = () => { hasImg = true; }; lastImg.src = m.preview; }
       if (m.h) {
         lastHands = [m.h[0] || null, m.h[1] || null];
-        const count = (lastHands[0] ? 1 : 0) + (lastHands[1] ? 1 : 0);
-        $('sHands').textContent = count;
+        $('sHands').textContent = (lastHands[0] ? 1 : 0) + (lastHands[1] ? 1 : 0);
         if (m.fps !== undefined) { $('sCam').textContent = m.fps; $('camFpsTop').textContent = m.fps + ' FPS'; }
       }
       if (m.vr) {
@@ -291,6 +293,7 @@ function connect() {
   };
 }
 
+$('headTrackBtn').onclick = () => { cfg.headTrack = cfg.headTrack ? 0 : 1; sendCfg(); };
 $('resetCubesBtn').onclick = () => sendCmd('reset_cubes');
 $('recenterVrBtn').onclick = () => sendCmd('recenter_vr');
 $('calBtn').onclick = () => sendCmd('calibrate');
