@@ -18,13 +18,14 @@ p{margin:5px 0}
 <button id="startBtn">Включить камеру (2 руки)</button>
 <div id="controls" hidden>
   <div class="row">
+    <button class="sec" id="rotBtn">Поворот: 0°</button>
     <button class="sec" id="calBtn">Откалибровать центр</button>
     <button class="sec on" id="frontBtn">Камера: на шлеме</button>
     <button class="sec on" id="mirrorBtn">Зеркало X: ВКЛ</button>
     <button class="sec" id="invZBtn">Глубина: ОБЫЧН.</button>
   </div>
   <div class="row">
-    <span class="lbl" id="ipdLbl">Глаза: 16 мм</span>
+    <span class="lbl" id="ipdLbl">Глаза: 10 мм</span>
     <button class="sec" id="ipdM">− Уже</button>
     <button class="sec" id="ipdP">+ Шире</button>
   </div>
@@ -47,26 +48,52 @@ const $ = id => document.getElementById(id);
 const fail = t => $('err').textContent = t;
 
 const cfg = {
-  front: -1,    // -1: камера закреплена на шлеме (смотрит от тебя), 1: стоит перед тобой на столе
+  front: -1,
   mirror: 1,
   invZ: 1,
   cx: 0.5,
   cy: 0.5,
   cs: 0.16,
-  eye: 0.016,
+  eye: 0.010,
   fov: 70,
-  pred: 75      // предугадывание рук в мс
+  pred: 0,
+  headTrack: 1,
+  rot: 0        // 0, 90, 180, 270 — поворот кадра камеры
 };
 
 let ws, started = false, lastPalm = null, frames = 0, lastFpsT = performance.now(), shownFps = 0;
 let pcConnected = false, lastPrevT = 0;
-const prevHands = [null, null]; // стабильное удержание ID для 2 рук (не путаются лево/право)
+const prevHands = [null, null];
+
+// Канвас для поворота кадра перед распознаванием
+const rotCanvas = document.createElement('canvas');
+const rotCtx = rotCanvas.getContext('2d');
 const prevCanvas = document.createElement('canvas');
 prevCanvas.width = 160;
 prevCanvas.height = 120;
 const prevCtx = prevCanvas.getContext('2d');
 
+function drawRotated(video) {
+  const rot = cfg.rot || 0;
+  const vw = video.videoWidth || 256;
+  const vh = video.videoHeight || 192;
+  if (rot === 90 || rot === 270) {
+    if (rotCanvas.width !== vh || rotCanvas.height !== vw) { rotCanvas.width = vh; rotCanvas.height = vw; }
+  } else {
+    if (rotCanvas.width !== vw || rotCanvas.height !== vh) { rotCanvas.width = vw; rotCanvas.height = vh; }
+  }
+  const cw = rotCanvas.width, ch = rotCanvas.height;
+  rotCtx.save();
+  rotCtx.clearRect(0, 0, cw, ch);
+  rotCtx.translate(cw / 2, ch / 2);
+  rotCtx.rotate(rot * Math.PI / 180);
+  rotCtx.drawImage(video, -vw / 2, -vh / 2, vw, vh);
+  rotCtx.restore();
+  return rotCanvas;
+}
+
 function updateUiFromCfg() {
+  $('rotBtn').textContent = 'Поворот: ' + (cfg.rot || 0) + '°';
   $('mirrorBtn').textContent = 'Зеркало X: ' + (cfg.mirror === 1 ? 'ВКЛ' : 'ВЫКЛ');
   $('mirrorBtn').classList.toggle('on', cfg.mirror === 1);
   $('invZBtn').textContent = 'Глубина: ' + (cfg.invZ === -1 ? 'ИНВЕРТ' : 'ОБЫЧН.');
@@ -105,7 +132,6 @@ function connect() {
   };
 }
 
-// Сопоставляем новые руки с предыдущими, чтобы они не менялись местами при скрещивании
 function matchHands(list) {
   const out = [null, null];
   if (!list.length) return out;
@@ -115,11 +141,9 @@ function matchHands(list) {
       const d0 = Math.hypot(p.x - prevHands[0].x, p.y - prevHands[0].y);
       const d1 = Math.hypot(p.x - prevHands[1].x, p.y - prevHands[1].y);
       const idx = d1 < d0 ? 1 : 0;
-      out[idx] = list[0];
-      prevHands[idx] = { x: p.x, y: p.y };
+      out[idx] = list[0]; prevHands[idx] = { x: p.x, y: p.y };
     } else {
-      out[0] = list[0];
-      prevHands[0] = { x: p.x, y: p.y };
+      out[0] = list[0]; prevHands[0] = { x: p.x, y: p.y };
     }
     return out;
   }
@@ -130,7 +154,6 @@ function matchHands(list) {
     if (swap < stay) { out[0] = list[1]; out[1] = list[0]; }
     else { out[0] = list[0]; out[1] = list[1]; }
   } else {
-    // По умолчанию: левее в кадре — индекс 0, правее — индекс 1
     if (p0.x <= p1.x) { out[0] = list[0]; out[1] = list[1]; }
     else { out[0] = list[1]; out[1] = list[0]; }
   }
@@ -177,6 +200,7 @@ async function start() {
     $('model').textContent = 'Загрузка модели (2 руки)...';
     const hands = new Hands({ locateFile: f => 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/' + f });
     hands.setOptions({ maxNumHands: MAX_HANDS, modelComplexity: 0, minDetectionConfidence: 0.5, minTrackingConfidence: 0.4 });
+    let lastSrc = video;
     hands.onResults(r => {
       const list = r.multiHandLandmarks || [];
       frames++;
@@ -185,7 +209,9 @@ async function start() {
         shownFps = Math.round(frames * 1000 / (now - lastFpsT));
         frames = 0; lastFpsT = now;
       }
-      const a = video.videoWidth ? video.videoHeight / video.videoWidth : 0.75;
+      const sw = lastSrc.width || lastSrc.videoWidth || 256;
+      const sh = lastSrc.height || lastSrc.videoHeight || 192;
+      const a = sh / sw;
       const matched = matchHands(list);
       const primary = matched[0] || matched[1];
       if (primary) {
@@ -215,12 +241,12 @@ async function start() {
           }
           h.push(flat);
         }
-        ws.send(JSON.stringify({ a: Math.round(a * 1000), fps: shownFps, t: Math.round(now), h }));
+        ws.send(JSON.stringify({ a: Math.round(a * 1000), fps: shownFps, h }));
       }
 
       if (pcConnected && now - lastPrevT > 350 && ws.bufferedAmount < 4096) {
         lastPrevT = now;
-        prevCtx.drawImage(video, 0, 0, prevCanvas.width, prevCanvas.height);
+        prevCtx.drawImage(lastSrc, 0, 0, prevCanvas.width, prevCanvas.height);
         ws.send(JSON.stringify({ preview: prevCanvas.toDataURL('image/jpeg', 0.38) }));
       }
     });
@@ -230,7 +256,10 @@ async function start() {
     async function tick() {
       if (!busy && video.readyState >= 2) {
         busy = true;
-        try { await hands.send({ image: video }); } catch (e) { fail('Ошибка распознавания: ' + e.message); }
+        try {
+          lastSrc = (cfg.rot || 0) === 0 ? video : drawRotated(video);
+          await hands.send({ image: lastSrc });
+        } catch (e) { fail('Ошибка распознавания: ' + e.message); }
         busy = false;
       }
       requestAnimationFrame(tick);
@@ -242,12 +271,13 @@ async function start() {
   }
 }
 
+$('rotBtn').onclick = () => { cfg.rot = ((cfg.rot || 0) + 90) % 360; sendCfg(); };
 $('calBtn').onclick = calibrateNow;
 $('mirrorBtn').onclick = () => { cfg.mirror *= -1; sendCfg(); };
 $('invZBtn').onclick = () => { cfg.invZ *= -1; sendCfg(); };
 $('frontBtn').onclick = () => { cfg.front *= -1; sendCfg(); };
-$('ipdM').onclick = () => { cfg.eye = Math.max(0, +(cfg.eye - 0.004).toFixed(3)); sendCfg(); };
-$('ipdP').onclick = () => { cfg.eye = Math.min(0.04, +(cfg.eye + 0.004).toFixed(3)); sendCfg(); };
+$('ipdM').onclick = () => { cfg.eye = Math.max(0, +(cfg.eye - 0.002).toFixed(3)); sendCfg(); };
+$('ipdP').onclick = () => { cfg.eye = Math.min(0.036, +(cfg.eye + 0.002).toFixed(3)); sendCfg(); };
 $('fovM').onclick = () => { cfg.fov = Math.max(55, cfg.fov - 5); sendCfg(); };
 $('fovP').onclick = () => { cfg.fov = Math.min(100, cfg.fov + 5); sendCfg(); };
 
