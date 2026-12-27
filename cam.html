@@ -4,73 +4,167 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Камера рук</title>
 <style>
-body{margin:0;padding:16px;background:#10243a;color:#fff;font:18px/1.4 sans-serif;text-align:center}
-video{width:240px;max-width:100%;border:2px solid #ffd23f}
+body{margin:0;padding:12px;background:#10243a;color:#fff;font:16px/1.4 sans-serif;text-align:center}
+video{width:280px;max-width:100%;border:2px solid #ffd23f;background:#000;border-radius:8px}
+button{padding:12px 18px;font-size:16px;background:#ffd23f;color:#000;border:0;border-radius:8px;margin:6px 4px;font-weight:600;cursor:pointer}
+button.sec{background:#24486e;color:#fff;border:1px solid #5c8bb8;font-weight:500;font-size:14px;padding:9px 12px}
+button.sec.on{background:#4cff88;color:#000;border-color:#4cff88}
+.row{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;margin-top:8px}
+p{margin:6px 0}
 #err{color:#ff8a80;white-space:pre-wrap}
 </style>
-<video id="video" playsinline muted autoplay></video>
-<p id="model">Загрузка модели...</p>
+<video id="video" playsinline muted autoplay></video><br>
+<button id="startBtn">Включить камеру</button>
+<div class="row" id="controls" hidden>
+  <button class="sec" id="calBtn">Откалибровать центр</button>
+  <button class="sec on" id="mirrorBtn">Зеркало X: ВКЛ</button>
+  <button class="sec" id="invZBtn">Инверт глубины: ВЫКЛ</button>
+  <button class="sec" id="frontBtn">Камера: передо мной</button>
+</div>
+<p id="model">Ожидание запуска...</p>
 <p id="camera">Камера выключена</p>
-<p id="link">Подключение к ПК...</p>
+<p id="link">Подключение к серверу...</p>
 <p id="hand"></p>
 <p id="err"></p>
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
 <script>
-const MAX_HANDS = 1;            // поменяйте на 2 для двух рук
-const FPS = 15;
-const FACING = 'environment';   // 'user' = фронтальная камера
+const MAX_HANDS = 1;
+const TARGET_FPS = 30;
+const FACING = 'environment'; // поменяй на 'user' для фронталки
 const $ = id => document.getElementById(id);
 const fail = t => $('err').textContent = t;
-let ws;
+
+const cfg = {
+  front: 1,     // 1: камера смотрит на тебя, -1: камера смотрит от тебя (за спиной/на очках)
+  mirror: 1,    // 1: отзеркалить X, -1: обычно
+  invZ: 1,      // 1: обычно, -1: инвертировать ближе/дальше
+  cx: 0.5,      // центр ладони X
+  cy: 0.5,      // центр ладони Y
+  cs: 0.16      // размер ладони в центре
+};
+
+let ws, started = false, lastPalm = null, frames = 0, lastFpsT = performance.now(), shownFps = 0;
+
+function sendCfg() {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ cfg }));
+}
 
 function connect() {
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?role=cam');
-  ws.onopen = () => $('link').textContent = 'Подключено к ПК';
-  ws.onclose = () => { $('link').textContent = 'Нет связи с ПК, переподключаюсь...'; setTimeout(connect, 2000); };
+  ws.onopen = () => { $('link').textContent = 'Подключено к серверу'; sendCfg(); };
+  ws.onclose = () => { $('link').textContent = 'Нет связи с сервером, переподключаюсь...'; setTimeout(connect, 1500); };
+}
+
+async function openCamera() {
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { width: { ideal: 320 }, height: { ideal: 240 }, facingMode: FACING, frameRate: { ideal: TARGET_FPS } }
+    });
+  } catch (e) {
+    return await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
+  }
 }
 
 async function start() {
-  connect();
-  if (!window.Hands) return fail('MediaPipe не загрузился. Нужен интернет.');
-  if (!navigator.mediaDevices) return fail('Камера недоступна: откройте страницу по HTTPS.');
+  if (started) return;
+  started = true;
+  $('err').textContent = '';
+  if (!window.Hands) { started = false; return fail('MediaPipe не загрузился. Нужен интернет.'); }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    started = false;
+    return fail('Камера недоступна: откройте страницу по HTTPS.');
+  }
   const video = $('video');
   try {
-    video.srcObject = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: { width: { ideal: 320 }, height: { ideal: 240 }, facingMode: FACING, frameRate: { ideal: FPS } }
-    });
+    $('camera').textContent = 'Запрашиваю доступ к камере...';
+    video.srcObject = await openCamera();
     await video.play();
     $('camera').textContent = 'Камера включена';
-  } catch (e) { return fail('Ошибка камеры: ' + e.name + ' ' + e.message); }
+    $('startBtn').hidden = true;
+    $('controls').hidden = false;
+  } catch (e) {
+    started = false;
+    return fail('Ошибка камеры: ' + e.name + ' — ' + e.message);
+  }
 
   try {
+    $('model').textContent = 'Загрузка модели...';
     const hands = new Hands({ locateFile: f => 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/' + f });
-    hands.setOptions({ maxNumHands: MAX_HANDS, modelComplexity: 0, minDetectionConfidence: 0.6, minTrackingConfidence: 0.5 });
+    hands.setOptions({ maxNumHands: MAX_HANDS, modelComplexity: 0, minDetectionConfidence: 0.5, minTrackingConfidence: 0.4 });
     hands.onResults(r => {
       const list = r.multiHandLandmarks || [];
-      $('hand').textContent = list.length ? 'Руку вижу' : 'Покажите руку камере';
-      if (ws.readyState !== 1 || ws.bufferedAmount > 4096) return;
+      frames++;
+      const now = performance.now();
+      if (now - lastFpsT > 1000) { shownFps = Math.round(frames * 1000 / (now - lastFpsT)); frames = 0; lastFpsT = now; }
+      const a = video.videoWidth ? video.videoHeight / video.videoWidth : 0.75;
+      if (list.length) {
+        const p = list[0];
+        lastPalm = {
+          x: p[9].x,
+          y: p[9].y,
+          s: Math.max(0.04, Math.hypot(p[9].x - p[0].x, (p[9].y - p[0].y) * a))
+        };
+        $('hand').textContent = 'Руку вижу (' + shownFps + ' FPS)';
+      } else {
+        $('hand').textContent = 'Покажите руку камере (' + shownFps + ' FPS)';
+      }
+      // Не копим кадры в буфере — отправляем только свежий
+      if (!ws || ws.readyState !== 1 || ws.bufferedAmount > 0 || !video.videoWidth) return;
       ws.send(JSON.stringify({
-        a: video.videoHeight / video.videoWidth,
+        a: +a.toFixed(3),
+        cfg,
         h: list.map(p => p.map(q => [+q.x.toFixed(3), +q.y.toFixed(3), +q.z.toFixed(3)]))
       }));
     });
     await hands.initialize();
     $('model').textContent = 'Модель готова';
-    // следующий кадр берём только после обработки предыдущего
     (async function tick() {
       const t = performance.now();
       try { await hands.send({ image: video }); } catch (e) { fail('Ошибка распознавания: ' + e.message); }
-      setTimeout(tick, Math.max(0, 1000 / FPS - (performance.now() - t)));
+      const delay = Math.max(0, 1000 / TARGET_FPS - (performance.now() - t));
+      if (delay > 2) setTimeout(tick, delay);
+      else requestAnimationFrame(tick);
     })();
-  } catch (e) { fail('Ошибка модели: ' + e.message); }
+  } catch (e) {
+    started = false;
+    fail('Ошибка модели: ' + e.message);
+  }
 }
 
-// не даём экрану погаснуть
+$('calBtn').onclick = () => {
+  if (!lastPalm) { $('hand').textContent = 'Сначала покажи руку камере!'; return; }
+  cfg.cx = +lastPalm.x.toFixed(3);
+  cfg.cy = +lastPalm.y.toFixed(3);
+  cfg.cs = +lastPalm.s.toFixed(3);
+  sendCfg();
+  $('hand').textContent = 'Центр откалиброван!';
+};
+
+$('mirrorBtn').onclick = () => {
+  cfg.mirror *= -1;
+  $('mirrorBtn').textContent = 'Зеркало X: ' + (cfg.mirror === 1 ? 'ВКЛ' : 'ВЫКЛ');
+  $('mirrorBtn').classList.toggle('on', cfg.mirror === 1);
+  sendCfg();
+};
+
+$('invZBtn').onclick = () => {
+  cfg.invZ *= -1;
+  $('invZBtn').textContent = 'Инверт глубины: ' + (cfg.invZ === -1 ? 'ВКЛ' : 'ВЫКЛ');
+  $('invZBtn').classList.toggle('on', cfg.invZ === -1);
+  sendCfg();
+};
+
+$('frontBtn').onclick = () => {
+  cfg.front *= -1;
+  $('frontBtn').textContent = 'Камера: ' + (cfg.front === 1 ? 'передо мной' : 'за спиной / на очках');
+  sendCfg();
+};
+
 const awake = () => navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {});
 document.addEventListener('click', awake);
 document.addEventListener('visibilitychange', awake);
-awake();
-start();
+$('startBtn').onclick = () => { awake(); start(); };
+connect();
 </script>
 </html>
