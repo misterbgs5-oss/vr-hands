@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VR Hands — Пульт ПК</title>
+<style>
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden;
+  background: #0b1622; color: #eef4fb;
+  font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  user-select: none;
+}
+#topbar {
+  height: 44px; background: #102033; border-bottom: 1px solid #24405e;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 14px; position: relative; z-index: 1000;
+}
+.brand { font-weight: 700; color: #ffd23f; font-size: 15px; }
+.badges { display: flex; gap: 10px; align-items: center; }
+.badge {
+  display: flex; align-items: center; gap: 6px;
+  padding: 4px 10px; border-radius: 99px;
+  background: #172d47; border: 1px solid #2a4a6b; font-size: 12px;
+}
+.dot { width: 8px; height: 8px; border-radius: 50%; background: #ff5252; }
+.dot.on { background: #4cff88; box-shadow: 0 0 8px #4cff88; }
+#desk {
+  position: relative; width: 100%; height: calc(100% - 44px);
+  background-image: radial-gradient(#1f3650 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+.win {
+  position: absolute; background: #12243a;
+  border: 1px solid #2d5175; border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0,0,0,0.45);
+  overflow: hidden; min-width: 240px;
+}
+.win-head {
+  height: 34px; padding: 0 10px;
+  background: #1a3352; border-bottom: 1px solid #2d5175;
+  display: flex; align-items: center; justify-content: space-between;
+  cursor: grab; font-weight: 600; font-size: 13px; color: #dbe9f8;
+}
+.win-head:active { cursor: grabbing; }
+.win-body { padding: 10px; }
+button {
+  background: #24486e; color: #fff; border: 1px solid #4875a3;
+  border-radius: 7px; padding: 7px 11px; font-size: 13px; cursor: pointer;
+}
+button:hover { background: #2d5a8a; }
+button.primary { background: #ffd23f; color: #000; border-color: #ffd23f; font-weight: 600; }
+button.on { background: #4cff88; color: #000; border-color: #4cff88; font-weight: 600; }
+.row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; align-items: center; }
+label { font-size: 12px; color: #a9c7e6; display: block; margin-bottom: 3px; }
+input[type=range] { width: 100%; accent-color: #ffd23f; }
+canvas {
+  display: block; width: 100%; border-radius: 6px;
+  background: #07111c; border: 1px solid #274868;
+}
+.hint { font-size: 12px; color: #8fb0d1; margin-top: 6px; }
+.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stat-box {
+  background: #0d1c2e; border: 1px solid #24405e; border-radius: 8px; padding: 8px;
+}
+.stat-val { font-size: 18px; font-weight: 700; color: #ffd23f; }
+.stat-lbl { font-size: 11px; color: #8fb0d1; }
+</style>
+
+<div id="topbar">
+  <div class="brand">VR Hands • Пульт ПК</div>
+  <div class="badges">
+    <div class="badge"><span class="dot" id="dotSrv"></span><span id="txtSrv">Сервер</span></div>
+    <div class="badge"><span class="dot" id="dotCam"></span><span id="txtCam">Камера</span></div>
+    <div class="badge"><span class="dot" id="dotVr"></span><span id="txtVr">VR-очки</span></div>
+    <button id="tileBtn">Выровнять окна</button>
+  </div>
+</div>
+
+<div id="desk">
+  <!-- Окно 1: Камера -->
+  <div class="win" id="wCam" style="left:18px;top:18px;width:360px">
+    <div class="win-head"><span>Экран камеры (клик = центр)</span><span id="camFpsTop">0 FPS</span></div>
+    <div class="win-body">
+      <canvas id="camCanvas" width="320" height="240" style="cursor:crosshair"></canvas>
+      <div class="hint">Кликни в нужное место на экране камеры, чтобы задать центр руки.</div>
+    </div>
+  </div>
+
+  <!-- Окно 2: VR-мир -->
+  <div class="win" id="wVr" style="left:398px;top:18px;width:360px">
+    <div class="win-head"><span>VR-мир (спереди)</span><span id="vrFpsTop">0 FPS</span></div>
+    <div class="win-body">
+      <canvas id="vrCanvas" width="320" height="240"></canvas>
+      <div class="hint">Отображаются кубики, центр ладони и зелёный круг при щипке.</div>
+    </div>
+  </div>
+
+  <!-- Окно 3: Настройки -->
+  <div class="win" id="wCtrl" style="left:18px;top:350px;width:360px">
+    <div class="win-head"><span>Пульт настроек</span><span>Live</span></div>
+    <div class="win-body">
+      <div class="row">
+        <button class="primary" id="calBtn">Откалибровать центр</button>
+        <button id="resetCubesBtn">Сбросить кубики</button>
+      </div>
+      <div class="row">
+        <button id="mirrorBtn" class="on">Зеркало X: ВКЛ</button>
+        <button id="invZBtn">Глубина: ОБЫЧН.</button>
+        <button id="frontBtn">Камера: передо мной</button>
+      </div>
+      <div style="margin:8px 0">
+        <label>Расстояние между глазами (против двоения): <b id="eyeVal">16 мм</b></label>
+        <input type="range" id="eyeRange" min="0" max="40" step="2" value="16">
+      </div>
+      <div style="margin:8px 0">
+        <label>Угол обзора VR (FOV): <b id="fovVal">70°</b></label>
+        <input type="range" id="fovRange" min="55" max="100" step="5" value="70">
+      </div>
+    </div>
+  </div>
+
+  <!-- Окно 4: Статус -->
+  <div class="win" id="wStat" style="left:398px;top:350px;width:360px">
+    <div class="win-head"><span>Состояние системы</span><span>Монитор</span></div>
+    <div class="win-body">
+      <div class="stat-grid">
+        <div class="stat-box"><div class="stat-val" id="sCam">—</div><div class="stat-lbl">Камера FPS</div></div>
+        <div class="stat-box"><div class="stat-val" id="sVr">—</div><div class="stat-lbl">VR FPS</div></div>
+        <div class="stat-box"><div class="stat-val" id="sHand">Нет</div><div class="stat-lbl">Рука в кадре</div></div>
+        <div class="stat-box"><div class="stat-val" id="sCenter">0.50, 0.50</div><div class="stat-lbl">Центр (cx, cy)</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const cfg = { front: 1, mirror: 1, invZ: 1, cx: 0.5, cy: 0.5, cs: 0.16, eye: 0.016, fov: 70 };
+const BONES = [0,1,1,2,2,3,3,4,0,5,5,6,6,7,7,8,5,9,9,10,10,11,11,12,9,13,13,14,14,15,15,16,13,17,0,17,17,18,18,19,19,20];
+const CUBE_COLORS = ['#ff5252', '#ffd23f', '#4cff88', '#d66bff'];
+
+let ws = null, topZ = 10;
+let lastImg = new Image(), hasImg = false;
+let lastHand = null, lastVr = { fps: 0, cubes: [[-0.42,1.32,-0.92],[-0.14,1.32,-0.92],[0.14,1.32,-0.92],[0.42,1.32,-0.92]], hand: null };
+
+// Перетаскивание окон мышью
+document.querySelectorAll('.win').forEach(win => {
+  const head = win.querySelector('.win-head');
+  win.addEventListener('pointerdown', () => win.style.zIndex = ++topZ);
+  let dx = 0, dy = 0, dragging = false;
+  head.addEventListener('pointerdown', e => {
+    dragging = true;
+    win.style.zIndex = ++topZ;
+    dx = e.clientX - win.offsetLeft;
+    dy = e.clientY - win.offsetTop;
+    head.setPointerCapture(e.pointerId);
+  });
+  head.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    const x = Math.max(0, Math.min(window.innerWidth - 80, e.clientX - dx));
+    const y = Math.max(0, Math.min(window.innerHeight - 80, e.clientY - dy));
+    win.style.left = x + 'px';
+    win.style.top = y + 'px';
+  });
+  head.addEventListener('pointerup', () => dragging = false);
+});
+
+$('tileBtn').onclick = () => {
+  $('wCam').style.left = '18px'; $('wCam').style.top = '18px';
+  $('wVr').style.left = '398px'; $('wVr').style.top = '18px';
+  $('wCtrl').style.left = '18px'; $('wCtrl').style.top = '350px';
+  $('wStat').style.left = '398px'; $('wStat').style.top = '350px';
+};
+
+function syncUi() {
+  $('mirrorBtn').textContent = 'Зеркало X: ' + (cfg.mirror === 1 ? 'ВКЛ' : 'ВЫКЛ');
+  $('mirrorBtn').classList.toggle('on', cfg.mirror === 1);
+  $('invZBtn').textContent = 'Глубина: ' + (cfg.invZ === -1 ? 'ИНВЕРТ' : 'ОБЫЧН.');
+  $('invZBtn').classList.toggle('on', cfg.invZ === -1);
+  $('frontBtn').textContent = 'Камера: ' + (cfg.front === 1 ? 'передо мной' : 'за спиной / на очках');
+  const mm = Math.round(cfg.eye * 1000);
+  $('eyeRange').value = mm; $('eyeVal').textContent = mm + ' мм';
+  $('fovRange').value = cfg.fov; $('fovVal').textContent = cfg.fov + '°';
+  $('sCenter').textContent = cfg.cx.toFixed(2) + ', ' + cfg.cy.toFixed(2);
+}
+
+function sendCfg() {
+  syncUi();
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ cfg }));
+}
+function sendCmd(cmd) {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ cmd }));
+}
+
+// Клик по экрану камеры задаёт центр руки
+const camCanvas = $('camCanvas'), camCtx = camCanvas.getContext('2d');
+camCanvas.addEventListener('click', e => {
+  const r = camCanvas.getBoundingClientRect();
+  cfg.cx = +Math.max(0.05, Math.min(0.95, (e.clientX - r.left) / r.width)).toFixed(3);
+  cfg.cy = +Math.max(0.05, Math.min(0.95, (e.clientY - r.top) / r.height)).toFixed(3);
+  sendCfg();
+});
+
+const vrCanvas = $('vrCanvas'), vrCtx = vrCanvas.getContext('2d');
+
+function drawCam() {
+  camCtx.fillStyle = '#07111c';
+  camCtx.fillRect(0, 0, camCanvas.width, camCanvas.height);
+  if (hasImg) camCtx.drawImage(lastImg, 0, 0, camCanvas.width, camCanvas.height);
+  else {
+    camCtx.fillStyle = '#5f84a8';
+    camCtx.font = '13px sans-serif';
+    camCtx.textAlign = 'center';
+    camCtx.fillText('Жду видеопоток с телефона...', camCanvas.width / 2, camCanvas.height / 2);
+  }
+  // Прицел центра калибровки
+  const cx = cfg.cx * camCanvas.width, cy = cfg.cy * camCanvas.height;
+  camCtx.strokeStyle = '#ffd23f';
+  camCtx.lineWidth = 1.5;
+  camCtx.beginPath();
+  camCtx.moveTo(cx - 10, cy); camCtx.lineTo(cx + 10, cy);
+  camCtx.moveTo(cx, cy - 10); camCtx.lineTo(cx, cy + 10);
+  camCtx.stroke();
+
+  if (lastHand && lastHand.length >= 63) {
+    camCtx.strokeStyle = '#7ae3ff';
+    camCtx.lineWidth = 2;
+    camCtx.beginPath();
+    for (let i = 0; i < BONES.length; i += 2) {
+      const a = BONES[i] * 3, b = BONES[i + 1] * 3;
+      camCtx.moveTo(lastHand[a] / 1000 * camCanvas.width, lastHand[a + 1] / 1000 * camCanvas.height);
+      camCtx.lineTo(lastHand[b] / 1000 * camCanvas.width, lastHand[b + 1] / 1000 * camCanvas.height);
+    }
+    camCtx.stroke();
+    for (let i = 0; i < 21; i++) {
+      camCtx.fillStyle = (i === 4 || i === 8) ? '#ff9f43' : '#fff';
+      camCtx.beginPath();
+      camCtx.arc(lastHand[i * 3] / 1000 * camCanvas.width, lastHand[i * 3 + 1] / 1000 * camCanvas.height, 3, 0, Math.PI * 2);
+      camCtx.fill();
+    }
+  }
+}
+
+function drawVr() {
+  const w = vrCanvas.width, h = vrCanvas.height;
+  vrCtx.fillStyle = '#0c1c2e';
+  vrCtx.fillRect(0, 0, w, h);
+  vrCtx.strokeStyle = '#213c57';
+  vrCtx.lineWidth = 1;
+  for (let x = 0; x <= w; x += 32) { vrCtx.beginPath(); vrCtx.moveTo(x, 0); vrCtx.lineTo(x, h); vrCtx.stroke(); }
+  for (let y = 0; y <= h; y += 32) { vrCtx.beginPath(); vrCtx.moveTo(0, y); vrCtx.lineTo(w, y); vrCtx.stroke(); }
+
+  const mapX = x => w / 2 + x * 180;
+  const mapY = y => h / 2 - (y - 1.32) * 200;
+
+  if (lastVr.cubes) {
+    lastVr.cubes.forEach((p, i) => {
+      const sz = Math.max(14, Math.min(34, 24 / Math.max(0.4, -p[2])));
+      vrCtx.fillStyle = CUBE_COLORS[i] || '#fff';
+      vrCtx.fillRect(mapX(p[0]) - sz / 2, mapY(p[1]) - sz / 2, sz, sz);
+      vrCtx.strokeStyle = '#000';
+      vrCtx.strokeRect(mapX(p[0]) - sz / 2, mapY(p[1]) - sz / 2, sz, sz);
+    });
+  }
+  if (lastVr.hand) {
+    const [hx, hy, hz, pinch] = lastVr.hand;
+    vrCtx.fillStyle = pinch ? '#4cff88' : '#7ae3ff';
+    vrCtx.beginPath();
+    vrCtx.arc(mapX(hx), mapY(hy), pinch ? 11 : 8, 0, Math.PI * 2);
+    vrCtx.fill();
+    vrCtx.strokeStyle = '#fff';
+    vrCtx.stroke();
+  }
+}
+
+function loop() { drawCam(); drawVr(); requestAnimationFrame(loop); }
+requestAnimationFrame(loop);
+
+function connect() {
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?role=pc');
+  ws.onopen = () => { $('dotSrv').classList.add('on'); $('txtSrv').textContent = 'Сервер: OK'; };
+  ws.onclose = () => {
+    $('dotSrv').classList.remove('on'); $('txtSrv').textContent = 'Сервер: нет связи';
+    $('dotCam').classList.remove('on'); $('dotVr').classList.remove('on');
+    setTimeout(connect, 1500);
+  };
+  ws.onmessage = e => {
+    try {
+      const m = JSON.parse(e.data);
+      if (m.status) {
+        $('dotCam').classList.toggle('on', m.status.cam > 0);
+        $('dotVr').classList.toggle('on', m.status.vr > 0);
+        $('txtCam').textContent = 'Камера: ' + (m.status.cam > 0 ? 'ВКЛ' : 'ВЫКЛ');
+        $('txtVr').textContent = 'VR: ' + (m.status.vr > 0 ? 'ВКЛ' : 'ВЫКЛ');
+      }
+      if (m.cfg) { Object.assign(cfg, m.cfg); syncUi(); }
+      if (m.preview) {
+        lastImg.onload = () => { hasImg = true; };
+        lastImg.src = m.preview;
+      }
+      if (m.h) {
+        lastHand = m.h.length ? m.h[0] : null;
+        $('sHand').textContent = lastHand ? 'Вижу' : 'Нет';
+        if (m.fps !== undefined) {
+          $('sCam').textContent = m.fps;
+          $('camFpsTop').textContent = m.fps + ' FPS';
+        }
+      }
+      if (m.vr) {
+        lastVr = m.vr;
+        $('sVr').textContent = m.vr.fps;
+        $('vrFpsTop').textContent = m.vr.fps + ' FPS';
+      }
+    } catch (err) {}
+  };
+}
+
+$('calBtn').onclick = () => sendCmd('calibrate');
+$('resetCubesBtn').onclick = () => sendCmd('reset_cubes');
+$('mirrorBtn').onclick = () => { cfg.mirror *= -1; sendCfg(); };
+$('invZBtn').onclick = () => { cfg.invZ *= -1; sendCfg(); };
+$('frontBtn').onclick = () => { cfg.front *= -1; sendCfg(); };
+$('eyeRange').oninput = e => { cfg.eye = +e.target.value / 1000; sendCfg(); };
+$('fovRange').oninput = e => { cfg.fov = +e.target.value; sendCfg(); };
+
+syncUi();
+connect();
+</script>
+</html>
