@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>VR Контроллер</title>
+<style>
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden;
+  background: radial-gradient(circle at 50% 0%, #1a314d 0%, #09131e 70%);
+  color: #f3f7fc;
+  font: 15px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  touch-action: none; user-select: none;
+}
+.wrap {
+  height: 100%; display: flex; flex-direction: column;
+  padding: 12px; gap: 10px; max-width: 480px; margin: 0 auto;
+}
+.top {
+  display: flex; align-items: center; justify-content: space-between;
+  background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.14);
+  border-radius: 16px; padding: 10px 14px; backdrop-filter: blur(12px);
+}
+.dot { width: 9px; height: 9px; border-radius: 50%; background: #ff5252; display: inline-block; margin-right: 6px; }
+.dot.on { background: #4cff88; box-shadow: 0 0 8px #4cff88; }
+.mode-btn {
+  background: rgba(255,255,255,0.12); color: #fff; border: 1px solid rgba(255,255,255,0.2);
+  border-radius: 10px; padding: 6px 10px; font-size: 12px; font-weight: 600;
+}
+.pad {
+  flex: 1; min-height: 150px; position: relative;
+  background: rgba(255,255,255,0.05); border: 1px solid rgba(122,227,255,0.3);
+  border-radius: 22px; overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+  color: rgba(255,255,255,0.45); font-size: 14px; text-align: center;
+}
+#cursorDot {
+  position: absolute; width: 28px; height: 28px; border-radius: 50%;
+  border: 2px solid #7ae3ff; background: rgba(122,227,255,0.25);
+  transform: translate(-50%, -50%); pointer-events: none;
+  left: 50%; top: 50%;
+}
+#cursorDot.grab { border-color: #4cff88; background: rgba(76,255,136,0.45); width: 34px; height: 34px; }
+.grab-btn {
+  height: 92px; width: 100%; border-radius: 22px;
+  background: linear-gradient(135deg, #274f78, #1a3756);
+  border: 2px solid rgba(122,227,255,0.5);
+  color: #fff; font-size: 22px; font-weight: 700; letter-spacing: 0.5px;
+  box-shadow: 0 10px 26px rgba(0,0,0,0.35);
+}
+.grab-btn.active {
+  background: linear-gradient(135deg, #32d977, #1ca658);
+  border-color: #9dffbf; color: #052212;
+  transform: scale(0.985);
+}
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.btn {
+  padding: 13px 8px; border-radius: 14px;
+  background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.16);
+  color: #eef4fb; font-size: 13px; font-weight: 600; text-align: center;
+}
+.btn:active { background: rgba(255,210,63,0.25); border-color: #ffd23f; }
+.btn.warn { background: rgba(255,210,63,0.16); border-color: rgba(255,210,63,0.5); color: #ffd23f; }
+.depth-box {
+  background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 14px; padding: 8px 12px;
+}
+.depth-row { display: flex; justify-content: space-between; font-size: 12px; color: #b5cfe8; margin-bottom: 4px; }
+input[type=range] { width: 100%; accent-color: #7ae3ff; }
+</style>
+
+<div class="wrap">
+  <div class="top">
+    <div><span class="dot" id="dot"></span><b id="st">Подключение...</b></div>
+    <button class="mode-btn" id="modeBtn">Режим: Тачпад</button>
+  </div>
+
+  <div class="pad" id="touchPad">
+    <span id="padHint">Води пальцем здесь, чтобы целиться<br>или включи гироскоп сверху</span>
+    <div id="cursorDot"></div>
+  </div>
+
+  <div class="depth-box">
+    <div class="depth-row"><span>Дальность (глубина)</span><b id="distVal">0.92 м</b></div>
+    <input type="range" id="distRange" min="0.45" max="1.65" step="0.02" value="0.92">
+  </div>
+
+  <button class="grab-btn" id="grabBtn">ЗАХВАТ / ЩИПОК</button>
+
+  <div class="grid">
+    <button class="btn" id="centerPadBtn">Центр руки</button>
+    <button class="btn" id="centerVrBtn">Центр головы</button>
+    <button class="btn warn" id="resetCubesBtn">Сброс кубиков</button>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let ws = null;
+let mode = 'touch'; // 'touch' или 'gyro'
+let x = 0, y = 0, z = -0.92, grab = 0;
+let baseAlpha = null, baseBeta = null, lastAlpha = 0, lastBeta = 0;
+let lastSend = 0, dirty = true;
+
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+function updateDot() {
+  const dot = $('cursorDot');
+  dot.style.left = (50 + x * 46) + '%';
+  dot.style.top = (50 - y * 46) + '%';
+  dot.classList.toggle('grab', grab === 1);
+  $('distVal').textContent = Math.abs(z).toFixed(2) + ' м';
+}
+
+function sendPad(force = false) {
+  if (!ws || ws.readyState !== 1) return;
+  const now = performance.now();
+  if (!force && (now - lastSend < 20 || ws.bufferedAmount > 0)) return;
+  lastSend = now;
+  dirty = false;
+  ws.send(JSON.stringify({ pad: { x: +x.toFixed(3), y: +y.toFixed(3), z: +z.toFixed(2), g: grab } }));
+}
+
+function sendCmd(cmd) {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ cmd }));
+  if (navigator.vibrate) navigator.vibrate(15);
+}
+
+function connect() {
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?role=pad');
+  ws.onopen = () => { $('dot').classList.add('on'); $('st').textContent = 'Подключён к VR'; sendPad(true); };
+  ws.onclose = () => { $('dot').classList.remove('on'); $('st').textContent = 'Нет связи...'; setTimeout(connect, 1500); };
+}
+
+// Тачпад
+const touchPad = $('touchPad');
+let padDragging = false;
+function moveFromPointer(e) {
+  if (mode !== 'touch') return;
+  const r = touchPad.getBoundingClientRect();
+  x = clamp(((e.clientX - r.left) / r.width) * 2 - 1, -1, 1);
+  y = clamp(1 - ((e.clientY - r.top) / r.height) * 2, -1, 1);
+  dirty = true; updateDot(); sendPad();
+}
+touchPad.addEventListener('pointerdown', e => {
+  padDragging = true;
+  touchPad.setPointerCapture(e.pointerId);
+  moveFromPointer(e);
+});
+touchPad.addEventListener('pointermove', e => { if (padDragging) moveFromPointer(e); });
+touchPad.addEventListener('pointerup', () => padDragging = false);
+
+// Гироскоп (с разрешением для iOS)
+function wrapAngle(a) {
+  while (a > 180) a -= 360;
+  while (a < -180) a += 360;
+  return a;
+}
+function onOrient(e) {
+  if (e.alpha === null || e.beta === null) return;
+  lastAlpha = e.alpha; lastBeta = e.beta;
+  if (mode !== 'gyro') return;
+  if (baseAlpha === null) { baseAlpha = e.alpha; baseBeta = e.beta; }
+  const da = wrapAngle(e.alpha - baseAlpha);
+  const db = e.beta - baseBeta;
+  x = clamp(-da / 35, -1, 1);
+  y = clamp(db / 30, -1, 1);
+  dirty = true; updateDot(); sendPad();
+}
+window.addEventListener('deviceorientation', onOrient);
+
+$('modeBtn').onclick = async () => {
+  if (mode === 'touch') {
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      try {
+        const res = await DeviceOrientationEvent.requestPermission();
+        if (res !== 'granted') return;
+      } catch (e) { return; }
+    }
+    mode = 'gyro';
+    baseAlpha = lastAlpha; baseBeta = lastBeta;
+    $('modeBtn').textContent = 'Режим: Гироскоп';
+    $('padHint').innerHTML = 'Крути телефон в руке, чтобы целиться<br>Нажми «Центр руки», если сместилось';
+  } else {
+    mode = 'touch';
+    $('modeBtn').textContent = 'Режим: Тачпад';
+    $('padHint').innerHTML = 'Води пальцем здесь, чтобы целиться<br>или включи гироскоп сверху';
+  }
+};
+
+// Большая кнопка захвата
+const grabBtn = $('grabBtn');
+function setGrab(on) {
+  grab = on ? 1 : 0;
+  grabBtn.classList.toggle('active', on);
+  if (on && navigator.vibrate) navigator.vibrate(18);
+  updateDot();
+  sendPad(true);
+}
+grabBtn.addEventListener('pointerdown', e => { e.preventDefault(); grabBtn.setPointerCapture(e.pointerId); setGrab(true); });
+grabBtn.addEventListener('pointerup', () => setGrab(false));
+grabBtn.addEventListener('pointercancel', () => setGrab(false));
+
+// Глубина
+$('distRange').oninput = e => {
+  z = -parseFloat(e.target.value);
+  updateDot();
+  sendPad();
+};
+
+// Кнопки управления
+$('centerPadBtn').onclick = () => {
+  x = 0; y = 0; baseAlpha = lastAlpha; baseBeta = lastBeta;
+  updateDot(); sendPad(true);
+  if (navigator.vibrate) navigator.vibrate(15);
+};
+$('centerVrBtn').onclick = () => sendCmd('recenter_vr');
+$('resetCubesBtn').onclick = () => sendCmd('reset_cubes');
+
+// Поддерживаем плавную отправку
+setInterval(() => { if (dirty) sendPad(true); }, 35);
+
+// Не даём экрану погаснуть
+const awake = () => navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {});
+document.addEventListener('click', awake);
+awake();
+updateDot();
+connect();
+</script>
+</html>
