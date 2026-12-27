@@ -34,7 +34,7 @@ html, body {
   position: absolute; background: #12243a;
   border: 1px solid #2d5175; border-radius: 10px;
   box-shadow: 0 12px 32px rgba(0,0,0,0.45);
-  overflow: hidden; min-width: 260px;
+  overflow: hidden; min-width: 240px;
 }
 .win-head {
   height: 34px; padding: 0 10px;
@@ -46,11 +46,12 @@ html, body {
 .win-body { padding: 10px; }
 button {
   background: #24486e; color: #fff; border: 1px solid #4875a3;
-  border-radius: 7px; padding: 7px 11px; font-size: 13px; cursor: pointer;
+  border-radius: 7px; padding: 7px 10px; font-size: 12.5px; cursor: pointer;
 }
 button:hover { background: #2d5a8a; }
 button.primary { background: #ffd23f; color: #000; border-color: #ffd23f; font-weight: 600; }
 button.on { background: #4cff88; color: #000; border-color: #4cff88; font-weight: 600; }
+button.danger { background: #4a2330; border-color: #ff6b81; color: #ffd4dc; }
 .row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; align-items: center; }
 label { font-size: 12px; color: #a9c7e6; display: block; margin-bottom: 3px; }
 input[type=range] { width: 100%; accent-color: #ffd23f; }
@@ -60,8 +61,8 @@ canvas {
 }
 .hint { font-size: 12px; color: #8fb0d1; margin-top: 6px; }
 .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.stat-box { background: #0d1c2e; border: 1px solid #24405e; border-radius: 8px; padding: 8px; }
-.stat-val { font-size: 18px; font-weight: 700; color: #ffd23f; }
+.stat-box { background: #0d1c2e; border: 1px solid #24405e; border-radius: 8px; padding: 10px; }
+.stat-val { font-size: 20px; font-weight: 700; color: #ffd23f; }
 .stat-lbl { font-size: 11px; color: #8fb0d1; }
 </style>
 
@@ -71,20 +72,20 @@ canvas {
     <div class="badge"><span class="dot" id="dotSrv"></span><span id="txtSrv">Сервер</span></div>
     <div class="badge"><span class="dot" id="dotCam"></span><span id="txtCam">Камера</span></div>
     <div class="badge"><span class="dot" id="dotVr"></span><span id="txtVr">VR-очки</span></div>
-    <button id="tileBtn">Выровнять окна</button>
+    <button id="tileBtn">Выровнять в ряд</button>
   </div>
 </div>
 
 <div id="desk">
-  <div class="win" id="wVr" style="left:18px;top:18px;width:420px">
+  <div class="win" id="wVr">
     <div class="win-head"><span>VR-мир (2 руки + кубики)</span><span id="vrFpsTop">Жду VR...</span></div>
     <div class="win-body">
-      <canvas id="vrCanvas" width="396" height="270"></canvas>
+      <canvas id="vrCanvas" width="380" height="270"></canvas>
       <div class="hint" id="vrLastMsg">Последний кадр от VR: нет данных</div>
     </div>
   </div>
 
-  <div class="win" id="wCam" style="left:458px;top:18px;width:340px">
+  <div class="win" id="wCam">
     <div class="win-head"><span>Экран камеры (клик = центр)</span><span id="camFpsTop">0 FPS</span></div>
     <div class="win-body">
       <canvas id="camCanvas" width="320" height="240" style="cursor:crosshair"></canvas>
@@ -92,36 +93,39 @@ canvas {
     </div>
   </div>
 
-  <div class="win" id="wCtrl" style="left:18px;top:370px;width:420px">
+  <div class="win" id="wCtrl">
     <div class="win-head"><span>Пульт управления</span><span>Live</span></div>
     <div class="win-body">
       <div class="row">
         <button class="primary" id="resetCubesBtn">Сбросить кубики</button>
         <button class="primary" id="recenterVrBtn">Центр головы VR</button>
-        <button id="calBtn">Калибровка камеры</button>
+        <button id="calBtn">Калибровка</button>
       </div>
       <div class="row">
-        <button id="headTrackBtn" class="on">Вращение головы: ВКЛ</button>
+        <button id="headTrackBtn" class="on">Голова: ВКЛ</button>
         <button id="frontBtn" class="on">Камера: на шлеме</button>
         <button id="mirrorBtn" class="on">Зеркало X: ВКЛ</button>
         <button id="invZBtn">Глубина: ОБЫЧН.</button>
       </div>
-      <div style="margin:6px 0">
-        <label>Предугадывание ладони (0 = максимально плавно): <b id="predVal">0 мс</b></label>
+      <div style="margin:7px 0">
+        <label>Предугадывание ладони (0 = плавно): <b id="predVal">0 мс</b></label>
         <input type="range" id="predRange" min="0" max="120" step="5" value="0">
       </div>
-      <div style="margin:6px 0">
+      <div style="margin:7px 0">
         <label>Расстояние между глазами (против двоения): <b id="eyeVal">10 мм</b></label>
         <input type="range" id="eyeRange" min="0" max="36" step="2" value="10">
       </div>
-      <div style="margin:6px 0">
+      <div style="margin:7px 0">
         <label>Угол обзора VR (FOV): <b id="fovVal">70°</b></label>
         <input type="range" id="fovRange" min="55" max="100" step="5" value="70">
+      </div>
+      <div class="row" style="margin-top:10px;margin-bottom:0">
+        <button class="danger" id="safePresetBtn" style="width:100%">Сбросить настройки (10 мм, 70°, 0 мс)</button>
       </div>
     </div>
   </div>
 
-  <div class="win" id="wStat" style="left:458px;top:370px;width:340px">
+  <div class="win" id="wStat">
     <div class="win-head"><span>Состояние системы</span><span>Монитор</span></div>
     <div class="win-body">
       <div class="stat-grid">
@@ -130,6 +134,7 @@ canvas {
         <div class="stat-box"><div class="stat-val" id="sCam">—</div><div class="stat-lbl">Камера FPS</div></div>
         <div class="stat-box"><div class="stat-val" id="sHands">0</div><div class="stat-lbl">Рук в кадре</div></div>
       </div>
+      <div class="hint" style="margin-top:10px">Все окна можно перетаскивать за синюю шапку.</div>
     </div>
   </div>
 </div>
@@ -144,6 +149,33 @@ const HAND_COLORS = ['#7ae3ff', '#d6a6ff'];
 let ws = null, topZ = 10, lastVrT = 0;
 let lastImg = new Image(), hasImg = false, lastHands = [null, null];
 let lastVr = { fps: 0, yaw: 0, cubes: [[-0.45,1.32,-0.95],[-0.15,1.32,-0.95],[0.15,1.32,-0.95],[0.45,1.32,-0.95]], hands: [], pad: null };
+
+// Горизонтальная раскладка окон на всю ширину экрана
+function layoutHorizontal() {
+  const gap = 14;
+  const totalW = window.innerWidth - gap * 5;
+  const wVr = Math.round(totalW * 0.30);
+  const wCam = Math.round(totalW * 0.27);
+  const wCtrl = Math.round(totalW * 0.25);
+  const wStat = Math.max(220, totalW - wVr - wCam - wCtrl);
+  const top = 16;
+
+  $('wVr').style.left = gap + 'px';
+  $('wVr').style.top = top + 'px';
+  $('wVr').style.width = wVr + 'px';
+
+  $('wCam').style.left = (gap * 2 + wVr) + 'px';
+  $('wCam').style.top = top + 'px';
+  $('wCam').style.width = wCam + 'px';
+
+  $('wCtrl').style.left = (gap * 3 + wVr + wCam) + 'px';
+  $('wCtrl').style.top = top + 'px';
+  $('wCtrl').style.width = wCtrl + 'px';
+
+  $('wStat').style.left = (gap * 4 + wVr + wCam + wCtrl) + 'px';
+  $('wStat').style.top = top + 'px';
+  $('wStat').style.width = wStat + 'px';
+}
 
 document.querySelectorAll('.win').forEach(win => {
   const head = win.querySelector('.win-head');
@@ -162,15 +194,11 @@ document.querySelectorAll('.win').forEach(win => {
   head.addEventListener('pointerup', () => dragging = false);
 });
 
-$('tileBtn').onclick = () => {
-  $('wVr').style.left = '18px'; $('wVr').style.top = '18px';
-  $('wCam').style.left = '458px'; $('wCam').style.top = '18px';
-  $('wCtrl').style.left = '18px'; $('wCtrl').style.top = '370px';
-  $('wStat').style.left = '458px'; $('wStat').style.top = '370px';
-};
+$('tileBtn').onclick = layoutHorizontal;
+layoutHorizontal();
 
 function syncUi() {
-  $('headTrackBtn').textContent = 'Вращение головы: ' + (cfg.headTrack ? 'ВКЛ' : 'ВЫКЛ');
+  $('headTrackBtn').textContent = 'Голова: ' + (cfg.headTrack ? 'ВКЛ' : 'ВЫКЛ');
   $('headTrackBtn').classList.toggle('on', !!cfg.headTrack);
   $('mirrorBtn').textContent = 'Зеркало X: ' + (cfg.mirror === 1 ? 'ВКЛ' : 'ВЫКЛ');
   $('mirrorBtn').classList.toggle('on', cfg.mirror === 1);
@@ -228,11 +256,11 @@ function drawVr() {
   const w = vrCanvas.width, h = vrCanvas.height;
   vrCtx.fillStyle = '#0b1929'; vrCtx.fillRect(0, 0, w, h);
   vrCtx.strokeStyle = '#1e3852'; vrCtx.lineWidth = 1;
-  for (let x = 0; x <= w; x += 33) { vrCtx.beginPath(); vrCtx.moveTo(x, 0); vrCtx.lineTo(x, h); vrCtx.stroke(); }
-  for (let y = 0; y <= h; y += 33) { vrCtx.beginPath(); vrCtx.moveTo(0, y); vrCtx.lineTo(w, y); vrCtx.stroke(); }
+  for (let x = 0; x <= w; x += 32) { vrCtx.beginPath(); vrCtx.moveTo(x, 0); vrCtx.lineTo(x, h); vrCtx.stroke(); }
+  for (let y = 0; y <= h; y += 32) { vrCtx.beginPath(); vrCtx.moveTo(0, y); vrCtx.lineTo(w, y); vrCtx.stroke(); }
 
-  const mapX = x => w / 2 + x * 210;
-  const mapY = y => h / 2 - (y - 1.32) * 210;
+  const mapX = x => w / 2 + x * 200;
+  const mapY = y => h / 2 - (y - 1.32) * 200;
 
   if (lastVr.cubes) {
     lastVr.cubes.forEach((p, i) => {
@@ -293,6 +321,10 @@ function connect() {
   };
 }
 
+$('safePresetBtn').onclick = () => {
+  cfg.eye = 0.010; cfg.fov = 70; cfg.pred = 0; cfg.cx = 0.5; cfg.cy = 0.5; cfg.cs = 0.16; cfg.headTrack = 1;
+  sendCfg();
+};
 $('headTrackBtn').onclick = () => { cfg.headTrack = cfg.headTrack ? 0 : 1; sendCfg(); };
 $('resetCubesBtn').onclick = () => sendCmd('reset_cubes');
 $('recenterVrBtn').onclick = () => sendCmd('recenter_vr');
