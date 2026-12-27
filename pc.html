@@ -89,7 +89,9 @@ canvas {
     <div class="win-head"><span>Экран камеры (клик = центр)</span><span id="camFpsTop">0 FPS</span></div>
     <div class="win-body">
       <canvas id="camCanvas" width="320" height="240" style="cursor:crosshair"></canvas>
-      <div class="hint">Кликни по экрану камеры, чтобы задать центр рук.</div>
+      <div class="row" style="margin-top:8px;margin-bottom:0">
+        <button class="primary" id="rotBtn" style="width:100%">Повернуть камеру: 0°</button>
+      </div>
     </div>
   </div>
 
@@ -141,7 +143,7 @@ canvas {
 
 <script>
 const $ = id => document.getElementById(id);
-const cfg = { front: -1, mirror: 1, invZ: 1, cx: 0.5, cy: 0.5, cs: 0.16, eye: 0.010, fov: 70, pred: 0, headTrack: 1 };
+const cfg = { front: -1, mirror: 1, invZ: 1, cx: 0.5, cy: 0.5, cs: 0.16, eye: 0.010, fov: 70, pred: 0, headTrack: 1, rot: 0 };
 const BONES = [0,1,1,2,2,3,3,4,0,5,5,6,6,7,7,8,5,9,9,10,10,11,11,12,9,13,13,14,14,15,15,16,13,17,0,17,17,18,18,19,19,20];
 const CUBE_COLORS = ['#ff5252', '#ffd23f', '#4cff88', '#d66bff'];
 const HAND_COLORS = ['#7ae3ff', '#d6a6ff'];
@@ -150,7 +152,6 @@ let ws = null, topZ = 10, lastVrT = 0;
 let lastImg = new Image(), hasImg = false, lastHands = [null, null];
 let lastVr = { fps: 0, yaw: 0, cubes: [[-0.45,1.32,-0.95],[-0.15,1.32,-0.95],[0.15,1.32,-0.95],[0.45,1.32,-0.95]], hands: [], pad: null };
 
-// Горизонтальная раскладка окон на всю ширину экрана
 function layoutHorizontal() {
   const gap = 14;
   const totalW = window.innerWidth - gap * 5;
@@ -160,21 +161,10 @@ function layoutHorizontal() {
   const wStat = Math.max(220, totalW - wVr - wCam - wCtrl);
   const top = 16;
 
-  $('wVr').style.left = gap + 'px';
-  $('wVr').style.top = top + 'px';
-  $('wVr').style.width = wVr + 'px';
-
-  $('wCam').style.left = (gap * 2 + wVr) + 'px';
-  $('wCam').style.top = top + 'px';
-  $('wCam').style.width = wCam + 'px';
-
-  $('wCtrl').style.left = (gap * 3 + wVr + wCam) + 'px';
-  $('wCtrl').style.top = top + 'px';
-  $('wCtrl').style.width = wCtrl + 'px';
-
-  $('wStat').style.left = (gap * 4 + wVr + wCam + wCtrl) + 'px';
-  $('wStat').style.top = top + 'px';
-  $('wStat').style.width = wStat + 'px';
+  $('wVr').style.left = gap + 'px'; $('wVr').style.top = top + 'px'; $('wVr').style.width = wVr + 'px';
+  $('wCam').style.left = (gap * 2 + wVr) + 'px'; $('wCam').style.top = top + 'px'; $('wCam').style.width = wCam + 'px';
+  $('wCtrl').style.left = (gap * 3 + wVr + wCam) + 'px'; $('wCtrl').style.top = top + 'px'; $('wCtrl').style.width = wCtrl + 'px';
+  $('wStat').style.left = (gap * 4 + wVr + wCam + wCtrl) + 'px'; $('wStat').style.top = top + 'px'; $('wStat').style.width = wStat + 'px';
 }
 
 document.querySelectorAll('.win').forEach(win => {
@@ -198,6 +188,7 @@ $('tileBtn').onclick = layoutHorizontal;
 layoutHorizontal();
 
 function syncUi() {
+  $('rotBtn').textContent = 'Повернуть камеру: ' + (cfg.rot || 0) + '°';
   $('headTrackBtn').textContent = 'Голова: ' + (cfg.headTrack ? 'ВКЛ' : 'ВЫКЛ');
   $('headTrackBtn').classList.toggle('on', !!cfg.headTrack);
   $('mirrorBtn').textContent = 'Зеркало X: ' + (cfg.mirror === 1 ? 'ВКЛ' : 'ВЫКЛ');
@@ -321,6 +312,7 @@ function connect() {
   };
 }
 
+$('rotBtn').onclick = () => { cfg.rot = ((cfg.rot || 0) + 90) % 360; sendCfg(); };
 $('safePresetBtn').onclick = () => {
   cfg.eye = 0.010; cfg.fov = 70; cfg.pred = 0; cfg.cx = 0.5; cfg.cy = 0.5; cfg.cs = 0.16; cfg.headTrack = 1;
   sendCfg();
