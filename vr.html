@@ -1,43 +1,118 @@
-<!doctype html>
+
+<!DOCTYPE html>
 <html lang="ru">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <title>VR руки</title>
+
 <style>
-html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#fff;font:14px sans-serif;touch-action:none}
-canvas{display:block}
-#div{position:fixed;top:0;bottom:0;left:50%;width:2px;margin-left:-1px;background:#000;pointer-events:none}
-.st{position:fixed;top:14%;width:50%;text-align:center;pointer-events:none;text-shadow:0 1px 4px #000}
-#r{left:50%}
-button{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);padding:14px 22px;font-size:18px;background:#ffd23f;color:#000;border:0;border-radius:10px;font-weight:700}
+html,body {
+  margin:0;
+  height:100%;
+  overflow:hidden;
+  background:#000;
+  color:#fff;
+  font:14px sans-serif;
+  touch-action:none;
+}
+canvas { display:block; }
+#div {
+  position:fixed;
+  top:0;bottom:0;left:50%;
+  width:2px;margin-left:-1px;
+  background:#000;
+  pointer-events:none;
+}
+.st {
+  position:fixed;
+  top:14%;
+  width:50%;
+  text-align:center;
+  pointer-events:none;
+  text-shadow:0 1px 4px #000;
+}
+#r { left:50%; }
+button {
+  position:fixed;
+  left:50%;
+  bottom:20px;
+  transform:translateX(-50%);
+  padding:14px 22px;
+  font-size:18px;
+  background:#ffd23f;
+  color:#000;
+  border:0;
+  border-radius:10px;
+  font-weight:700;
+  z-index:10;
+}
 </style>
+</head>
+
+<body>
+
 <div id="div"></div>
-<div class="st" id="l"></div><div class="st" id="r"></div>
+<div class="st" id="l"></div>
+<div class="st" id="r"></div>
 <button id="go">Начать VR / Полный экран</button>
+
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
 <script>
-const SPAN_X = 1.45, SPAN_Y = 1.15, DEPTH_K = 1.6, MAX_DPR = 1.0;
-const cfg = { front: 1, mirror: 1, invZ: 1, cx: 0.5, cy: 0.5, cs: 0.16, eye: 0.016, fov: 70 };
+const SPAN_X = 1.45;
+const SPAN_Y = 1.15;
+const DEPTH_K = 1.6;
+const MAX_DPR = 1.0;
 
-const status = t => document.getElementById('l').textContent = document.getElementById('r').textContent = t;
-if (!window.THREE) status('Three.js не загрузился. Нужен интернет.');
+const cfg = {
+  front:1,
+  mirror:1,
+  invZ:1,
+  cx:0.5,
+  cy:0.5,
+  cs:0.16,
+  eye:0.016,
+  fov:70
+};
 
-const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_DPR));
+const status = t => {
+  document.getElementById('l').textContent = t;
+  document.getElementById('r').textContent = t;
+};
+
+if (!window.THREE) {
+  status('Three.js не загрузился. Нужен интернет.');
+  throw new Error('Three.js missing');
+}
+
+const renderer = new THREE.WebGLRenderer({
+  antialias:false,
+  powerPreference:'high-performance'
+});
+
+renderer.setPixelRatio(
+  Math.min(window.devicePixelRatio || 1, MAX_DPR)
+);
+
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0b1929);
-scene.add(new THREE.GridHelper(12, 24, 0x5c9ad1, 0x1e3852));
 
-// Группа головы для вращения камеры гироскопом!
+scene.add(
+  new THREE.GridHelper(12,24,0x5c9ad1,0x1e3852)
+);
+
+// HEAD
+
 const head = new THREE.Group();
-head.position.set(0, 1.42, 0);
+head.position.set(0,1.42,0);
 scene.add(head);
 
-const cams = [-cfg.eye, cfg.eye].map(x => {
-  const c = new THREE.PerspectiveCamera(cfg.fov, 1, 0.05, 40);
-  c.position.set(x, 0, 0);
+const cams = [-cfg.eye,cfg.eye].map(x => {
+  const c = new THREE.PerspectiveCamera(cfg.fov,1,0.05,40);
+  c.position.set(x,0,0);
   head.add(c);
   return c;
 });
@@ -45,299 +120,816 @@ const cams = [-cfg.eye, cfg.eye].map(x => {
 function applyCameraCfg() {
   cams[0].position.x = -cfg.eye;
   cams[1].position.x = cfg.eye;
-  cams.forEach(c => { if (c.fov !== cfg.fov) { c.fov = cfg.fov; c.updateProjectionMatrix(); } });
+
+  cams.forEach(c => {
+    if (c.fov !== cfg.fov) {
+      c.fov = cfg.fov;
+      c.updateProjectionMatrix();
+    }
+  });
 }
 
-// Стол/подложка под кубиками (визуальный ориентир в стиле Vision Pro)
+// TABLE
+
 const table = new THREE.Mesh(
-  new THREE.BoxGeometry(1.4, 0.025, 0.7),
-  new THREE.MeshBasicMaterial({ color: 0x1b3a59, transparent: true, opacity: 0.45 })
+  new THREE.BoxGeometry(1.4,0.025,0.7),
+  new THREE.MeshBasicMaterial({
+    color:0x1b3a59,
+    transparent:true,
+    opacity:0.45
+  })
 );
-table.position.set(0, 1.18, -0.92);
+
+table.position.set(0,1.18,-0.92);
+
 table.add(new THREE.LineSegments(
-  new THREE.EdgesGeometry(new THREE.BoxGeometry(1.4, 0.025, 0.7)),
-  new THREE.LineBasicMaterial({ color: 0x5fa9e6 })
+  new THREE.EdgesGeometry(
+    new THREE.BoxGeometry(1.4,0.025,0.7)
+  ),
+  new THREE.LineBasicMaterial({color:0x5fa9e6})
 ));
+
 scene.add(table);
 
-// 4 кубика
-const START_POS = [[-0.42, 1.32, -0.92], [-0.14, 1.32, -0.92], [0.14, 1.32, -0.92], [0.42, 1.32, -0.92]];
-const box = new THREE.BoxGeometry(0.14, 0.14, 0.14);
+// CUBES
+
+const START_POS = [
+  [-0.42,1.32,-0.92],
+  [-0.14,1.32,-0.92],
+  [0.14,1.32,-0.92],
+  [0.42,1.32,-0.92]
+];
+
+const box = new THREE.BoxGeometry(0.14,0.14,0.14);
 const edgeGeo = new THREE.EdgesGeometry(box);
-const edgeMat = new THREE.LineBasicMaterial({ color: 0x000000 });
-const CUBE_COLORS = [0xff5252, 0xffd23f, 0x4cff88, 0xd66bff];
-const cubes = CUBE_COLORS.map((color, i) => {
-  const m = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color }));
+const edgeMat = new THREE.LineBasicMaterial({color:0x000000});
+
+const CUBE_COLORS = [
+  0xff5252,
+  0xffd23f,
+  0x4cff88,
+  0xd66bff
+];
+
+const cubes = CUBE_COLORS.map((color,i) => {
+  const m = new THREE.Mesh(
+    box,
+    new THREE.MeshBasicMaterial({color})
+  );
+
   m.position.set(...START_POS[i]);
-  m.add(new THREE.LineSegments(edgeGeo, edgeMat));
+  m.add(new THREE.LineSegments(edgeGeo,edgeMat));
   scene.add(m);
   return m;
 });
 
+// RESET
+
+let padHeld = null;
+const hands = [];
+
 function resetCubes() {
-  for (let i = 0; i < cubes.length; i++) cubes[i].position.set(...START_POS[i]);
+  for (let i=0;i<cubes.length;i++) {
+    cubes[i].position.set(...START_POS[i]);
+  }
+
   padHeld = null;
-  for (let i = 0; i < hands.length; i++) hands[i].held = null;
+
+  for (let i=0;i<hands.length;i++) {
+    hands[i].held = null;
+  }
 }
 
-// Луч и курсор от джойстика pad.html (как в Quest / Vision Pro)
-const cursorIdleMat = new THREE.MeshBasicMaterial({ color: 0x7ae3ff });
-const cursorGrabMat = new THREE.MeshBasicMaterial({ color: 0x4cff88 });
-const padCursor = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 8), cursorIdleMat);
+// PAD CURSOR
+
+const cursorIdleMat = new THREE.MeshBasicMaterial({
+  color:0x7ae3ff
+});
+
+const cursorGrabMat = new THREE.MeshBasicMaterial({
+  color:0x4cff88
+});
+
+const padCursor = new THREE.Mesh(
+  new THREE.SphereGeometry(0.032,10,8),
+  cursorIdleMat
+);
+
 padCursor.visible = false;
 scene.add(padCursor);
 
 const rayGeo = new THREE.BufferGeometry();
-rayGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
-const rayMatIdle = new THREE.LineBasicMaterial({ color: 0x7ae3ff, transparent: true, opacity: 0.7 });
-const rayMatGrab = new THREE.LineBasicMaterial({ color: 0x4cff88 });
-const padRay = new THREE.Line(rayGeo, rayMatIdle);
+
+rayGeo.setAttribute(
+  'position',
+  new THREE.BufferAttribute(new Float32Array(6),3)
+);
+
+const rayMatIdle = new THREE.LineBasicMaterial({
+  color:0x7ae3ff,
+  transparent:true,
+  opacity:0.7
+});
+
+const rayMatGrab = new THREE.LineBasicMaterial({
+  color:0x4cff88
+});
+
+const padRay = new THREE.Line(rayGeo,rayMatIdle);
 padRay.visible = false;
 padRay.frustumCulled = false;
 scene.add(padRay);
 
-let padTarget = new THREE.Vector3(0, 1.32, -0.92);
-let padSeen = 0, padGrab = false, padWas = false, padHeld = null;
+let padTarget = new THREE.Vector3(0,1.32,-0.92);
+let padSeen = 0;
+let padGrab = false;
+let padWas = false;
+
 const padOffset = new THREE.Vector3();
 
-// Скелет руки от cam.html (сохраняем совместимость)
-const BONES = [0,1,1,2,2,3,3,4,0,5,5,6,6,7,7,8,5,9,9,10,10,11,11,12,9,13,13,14,14,15,15,16,13,17,0,17,17,18,18,19,19,20];
-const ball = new THREE.SphereGeometry(0.015, 6, 4);
-const skin = new THREE.MeshBasicMaterial({ color: 0xffffff });
-const tipIdle = new THREE.MeshBasicMaterial({ color: 0xff9f43 });
-const tipPinch = new THREE.MeshBasicMaterial({ color: 0x4cff88 });
-const lineMat = new THREE.LineBasicMaterial({ color: 0x7ae3ff });
-const hands = [];
+// HANDS
+
+const BONES = [
+  0,1,1,2,2,3,3,4,
+  0,5,5,6,6,7,7,8,
+  5,9,9,10,10,11,11,12,
+  9,13,13,14,14,15,15,16,
+  13,17,0,17,17,18,18,19,19,20
+];
+
+const ball = new THREE.SphereGeometry(0.015,6,4);
+
+const skin = new THREE.MeshBasicMaterial({
+  color:0xffffff
+});
+
+const tipIdle = new THREE.MeshBasicMaterial({
+  color:0xff9f43
+});
+
+const tipPinch = new THREE.MeshBasicMaterial({
+  color:0x4cff88
+});
+
+const lineMat = new THREE.LineBasicMaterial({
+  color:0x7ae3ff
+});
 
 function makeHand() {
   const joints = new Array(21);
-  for (let i = 0; i < 21; i++) {
-    const m = new THREE.Mesh(ball, i === 4 || i === 8 ? tipIdle : skin);
+
+  for (let i=0;i<21;i++) {
+    const m = new THREE.Mesh(
+      ball,
+      i===4 || i===8 ? tipIdle : skin
+    );
+
     scene.add(m);
     joints[i] = m;
   }
+
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(BONES.length * 3), 3));
-  const lines = new THREE.LineSegments(geo, lineMat);
+
+  geo.setAttribute(
+    'position',
+    new THREE.BufferAttribute(
+      new Float32Array(BONES.length*3),3
+    )
+  );
+
+  const lines = new THREE.LineSegments(geo,lineMat);
   lines.frustumCulled = false;
   scene.add(lines);
-  return { joints, lines, target: joints.map(() => new THREE.Vector3()), seen: 0, pinch: false, was: false, held: null, offset: new THREE.Vector3() };
+
+  return {
+    joints,
+    lines,
+    target:joints.map(() => new THREE.Vector3()),
+    seen:0,
+    pinch:false,
+    was:false,
+    held:null,
+    offset:new THREE.Vector3()
+  };
 }
 
-function show(h, on) {
+function show(h,on) {
   h.lines.visible = on;
-  for (let i = 0; i < 21; i++) h.joints[i].visible = on;
+
+  for (let i=0;i<21;i++) {
+    h.joints[i].visible = on;
+  }
 }
 
-function updateFlat(h, f, a) {
-  const px0 = f[0] / 1000, py0 = f[1] / 1000;
-  const px9 = f[27] / 1000, py9 = f[28] / 1000, pz9 = f[29] / 1000;
-  const s = Math.max(0.04, Math.hypot(px9 - px0, (py9 - py0) * a));
-  const k = 0.095 / s;
-  const dirX = cfg.front * cfg.mirror;
-  const dirZ = cfg.front * cfg.invZ;
-  const x = dirX * (cfg.cx - px9) * SPAN_X;
-  const y = 1.32 + (cfg.cy - py9) * a * SPAN_Y;
-  const z = THREE.MathUtils.clamp(-0.92 - dirZ * (s - cfg.cs) * DEPTH_K, -1.35, -0.52);
+function updateFlat(h,f,a) {
+  const px0 = f[0]/1000;
+  const py0 = f[1]/1000;
+
+  const px9 = f[27]/1000;
+  const py9 = f[28]/1000;
+  const pz9 = f[29]/1000;
+
+  const s = Math.max(
+    0.04,
+    Math.hypot(px9-px0,(py9-py0)*a)
+  );
+
+  const k = 0.095/s;
+
+  const dirX = cfg.front*cfg.mirror;
+  const dirZ = cfg.front*cfg.invZ;
+
+  const x = dirX*(cfg.cx-px9)*SPAN_X;
+  const y = 1.32+(cfg.cy-py9)*a*SPAN_Y;
+
+  const z = THREE.MathUtils.clamp(
+    -0.92-dirZ*(s-cfg.cs)*DEPTH_K,
+    -1.35,
+    -0.52
+  );
+
   const now = performance.now();
-  const fresh = now - h.seen > 500;
-  for (let i = 0; i < 21; i++) {
-    const qx = f[i * 3] / 1000, qy = f[i * 3 + 1] / 1000, qz = f[i * 3 + 2] / 1000;
-    h.target[i].set(x - dirX * (qx - px9) * k, y - (qy - py9) * a * k, z + dirZ * (qz - pz9) * k);
-    if (fresh) h.joints[i].position.copy(h.target[i]);
+  const fresh = now-h.seen>500;
+
+  for (let i=0;i<21;i++) {
+    const qx = f[i*3]/1000;
+    const qy = f[i*3+1]/1000;
+    const qz = f[i*3+2]/1000;
+
+    h.target[i].set(
+      x-dirX*(qx-px9)*k,
+      y-(qy-py9)*a*k,
+      z+dirZ*(qz-pz9)*k
+    );
+
+    if (fresh) {
+      h.joints[i].position.copy(h.target[i]);
+    }
   }
-  const d = Math.hypot((f[12] - f[24]) / 1000, ((f[13] - f[25]) / 1000) * a, (f[14] - f[26]) / 1000) / s;
+
+  const d = Math.hypot(
+    (f[12]-f[24])/1000,
+    ((f[13]-f[25])/1000)*a,
+    (f[14]-f[26])/1000
+  )/s;
+
   h.pinch = d < (h.pinch ? 0.55 : 0.35);
   h.seen = now;
 }
 
-// Вращение камеры головой (Head Tracking)
-let gyroYaw = 0, gyroPitch = 0, baseYaw = null, basePitch = 0;
-let curYaw = 0, curPitch = 0;
-function wrapDeg(a) { while (a > 180) a -= 360; while (a < -180) a += 360; return a; }
+// ==================================
+// ANDROID GYROSCOPE FIX
+// ==================================
+
+let gyroYaw = 0;
+let gyroPitch = 0;
+
+let baseYaw = null;
+let basePitch = 0;
+
+let curYaw = 0;
+let curPitch = 0;
+
+let gyroReady = false;
+
+function wrapDeg(a) {
+  return ((a+180)%360+360)%360-180;
+}
+
+// Отслеживание положения телефона
 
 function onDeviceOrient(e) {
-  if (e.alpha === null || e.beta === null || e.gamma === null) return;
-  const angle = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
-  let yaw = e.alpha;
-  // Удобный расчёт наклона для горизонтального телефона в VR-очках
+  if (
+    e.alpha === null ||
+    e.beta === null ||
+    e.gamma === null
+  ) return;
+
+  const angle =
+    (screen.orientation && screen.orientation.angle) ||
+    window.orientation ||
+    0;
+
+  const yaw = e.alpha;
+
   let pitch = 0;
-  if (angle === 90) pitch = -e.gamma - 90;
-  else if (angle === -90 || angle === 270) pitch = e.gamma - 90;
-  else pitch = e.beta - 90;
 
-  if (pitch > 90) pitch -= 180;
-  if (pitch < -90) pitch += 180;
-  pitch = THREE.MathUtils.clamp(pitch, -65, 65);
+  if (angle===90) {
+    pitch = -e.gamma-90;
+  } else if (angle===-90 || angle===270) {
+    pitch = e.gamma-90;
+  } else {
+    pitch = e.beta-90;
+  }
 
-  if (baseYaw === null) { baseYaw = yaw; basePitch = pitch; }
-  gyroYaw = wrapDeg(yaw - baseYaw);
-  gyroPitch = pitch - basePitch;
+  if (pitch>90) pitch-=180;
+  if (pitch<-90) pitch+=180;
+
+  pitch = THREE.MathUtils.clamp(pitch,-65,65);
+
+  // Начальная калибровка
+
+  if (baseYaw===null) {
+    baseYaw = yaw;
+    basePitch = pitch;
+
+    gyroYaw = 0;
+    gyroPitch = 0;
+    gyroReady = true;
+
+    return;
+  }
+
+  // Кратчайший путь между углами
+
+  const newYaw = wrapDeg(yaw-baseYaw);
+  const newPitch = pitch-basePitch;
+
+  // Защита от резких скачков датчика
+
+  if (gyroReady) {
+    const yawJump = wrapDeg(newYaw-gyroYaw);
+
+    if (Math.abs(yawJump)>65) {
+      return;
+    }
+  }
+
+  gyroYaw = newYaw;
+  gyroPitch = THREE.MathUtils.clamp(
+    newPitch,
+    -80,
+    80
+  );
 }
-window.addEventListener('deviceorientation', onDeviceOrient);
+
+window.addEventListener(
+  'deviceorientation',
+  onDeviceOrient,
+  true
+);
+
+// RECENTER
 
 function recenterHead() {
   baseYaw = null;
+  basePitch = 0;
+  gyroYaw = 0;
+  gyroPitch = 0;
+  curYaw = 0;
+  curPitch = 0;
+  gyroReady = false;
 }
 
-// Подключение WebSocket
-let ws, vrFrames = 0, lastFpsT = performance.now(), vrFps = 0, lastStateT = 0;
+// WEBSOCKET
+
+let ws;
+let vrFrames = 0;
+let lastFpsT = performance.now();
+let vrFps = 0;
+let lastStateT = 0;
+
 function connect() {
-  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?role=vr');
-  ws.onopen = () => status('Подключено! Включи джойстик или камеру');
-  ws.onclose = () => { status('Нет связи, переподключаюсь...'); setTimeout(connect, 1500); };
+  ws = new WebSocket(
+    (location.protocol==='https:'?'wss://':'ws://')+
+    location.host+'/ws?role=vr'
+  );
+
+  ws.onopen = () => {
+    status('Подключено! Включи джойстик или камеру');
+  };
+
+  ws.onclose = () => {
+    status('Нет связи, переподключаюсь...');
+    setTimeout(connect,1500);
+  };
+
   ws.onmessage = e => {
     try {
       const m = JSON.parse(e.data);
-      if (m.cfg) { Object.assign(cfg, m.cfg); applyCameraCfg(); }
-      if (m.cmd === 'reset_cubes') { resetCubes(); return; }
-      if (m.cmd === 'recenter_vr') { recenterHead(); return; }
+
+      if (m.cfg) {
+        Object.assign(cfg,m.cfg);
+        applyCameraCfg();
+      }
+
+      if (m.cmd==='reset_cubes') {
+        resetCubes();
+        return;
+      }
+
+      if (m.cmd==='recenter_vr') {
+        recenterHead();
+        return;
+      }
+
       if (m.pad) {
-        padTarget.set(m.pad.x * 0.95, 1.32 + m.pad.y * 0.65, m.pad.z);
-        padGrab = m.pad.g === 1;
+        padTarget.set(
+          m.pad.x*0.95,
+          1.32+m.pad.y*0.65,
+          m.pad.z
+        );
+
+        padGrab = m.pad.g===1;
         padSeen = performance.now();
         status('');
       }
+
       if (m.h) {
-        const a = m.a / 1000;
-        for (let i = 0; i < m.h.length; i++) updateFlat(hands[i] || (hands[i] = makeHand()), m.h[i], a);
+        const a = m.a/1000;
+
+        for (let i=0;i<m.h.length;i++) {
+          updateFlat(
+            hands[i] || (hands[i]=makeHand()),
+            m.h[i],
+            a
+          );
+        }
+
         if (m.h.length) status('');
       }
-    } catch (err) {}
+
+    } catch(err) {
+      console.error(err);
+    }
   };
 }
 
+// HAND INTERACTION
+
 const mid = new THREE.Vector3();
-function interactHand(h, alpha, now) {
-  const on = now - h.seen < 600;
-  show(h, on);
-  if (!on) { h.held = null; h.pinch = false; h.was = false; return; }
-  const pos = h.lines.geometry.attributes.position;
-  for (let i = 0; i < 21; i++) h.joints[i].position.lerp(h.target[i], alpha);
-  const tipMat = h.pinch ? tipPinch : tipIdle;
-  h.joints[4].material = tipMat; h.joints[8].material = tipMat;
-  for (let i = 0; i < BONES.length; i++) {
-    const v = h.joints[BONES[i]].position; pos.setXYZ(i, v.x, v.y, v.z);
+
+function interactHand(h,alpha,now) {
+  const on = now-h.seen<600;
+
+  show(h,on);
+
+  if (!on) {
+    h.held = null;
+    h.pinch = false;
+    h.was = false;
+    return;
   }
+
+  const pos = h.lines.geometry.attributes.position;
+
+  for (let i=0;i<21;i++) {
+    h.joints[i].position.lerp(
+      h.target[i],
+      alpha
+    );
+  }
+
+  const tipMat = h.pinch ? tipPinch : tipIdle;
+
+  h.joints[4].material = tipMat;
+  h.joints[8].material = tipMat;
+
+  for (let i=0;i<BONES.length;i++) {
+    const v = h.joints[BONES[i]].position;
+    pos.setXYZ(i,v.x,v.y,v.z);
+  }
+
   pos.needsUpdate = true;
-  mid.addVectors(h.joints[4].position, h.joints[8].position).multiplyScalar(0.5);
+
+  mid.addVectors(
+    h.joints[4].position,
+    h.joints[8].position
+  ).multiplyScalar(0.5);
+
   if (h.pinch && !h.was) {
     let best = 0.24;
-    for (let i = 0; i < cubes.length; i++) {
+
+    for (let i=0;i<cubes.length;i++) {
       const d = cubes[i].position.distanceTo(mid);
-      if (d < best && padHeld !== cubes[i]) { best = d; h.held = cubes[i]; }
+
+      if (d<best && padHeld!==cubes[i]) {
+        best = d;
+        h.held = cubes[i];
+      }
     }
-    if (h.held) h.offset.subVectors(h.held.position, mid);
+
+    if (h.held) {
+      h.offset.subVectors(h.held.position,mid);
+    }
   }
+
   if (!h.pinch) h.held = null;
-  if (h.held) h.held.position.addVectors(mid, h.offset);
+
+  if (h.held) {
+    h.held.position.addVectors(mid,h.offset);
+  }
+
   h.was = h.pinch;
 }
 
+// PAD INTERACTION
+
 const rayOrigin = new THREE.Vector3();
-function interactPad(alpha, now) {
-  const on = now - padSeen < 1500;
+
+function interactPad(alpha,now) {
+  const on = now-padSeen<1500;
+
   padCursor.visible = on;
   padRay.visible = on;
-  if (!on) { padHeld = null; padWas = false; return; }
 
-  padCursor.position.lerp(padTarget, alpha);
-  padCursor.material = padGrab ? cursorGrabMat : cursorIdleMat;
-  padRay.material = padGrab ? rayMatGrab : rayMatIdle;
+  if (!on) {
+    padHeld = null;
+    padWas = false;
+    return;
+  }
 
-  // Луч идёт от правого «плеча» к курсору
-  rayOrigin.set(0.28, 1.08, -0.18).applyEuler(head.rotation).add(head.position);
+  padCursor.position.lerp(padTarget,alpha);
+
+  padCursor.material = padGrab
+    ? cursorGrabMat
+    : cursorIdleMat;
+
+  padRay.material = padGrab
+    ? rayMatGrab
+    : rayMatIdle;
+
+  rayOrigin.set(
+    0.28,1.08,-0.18
+  ).applyEuler(head.rotation).add(head.position);
+
   const rp = padRay.geometry.attributes.position;
-  rp.setXYZ(0, rayOrigin.x, rayOrigin.y, rayOrigin.z);
-  rp.setXYZ(1, padCursor.position.x, padCursor.position.y, padCursor.position.z);
+
+  rp.setXYZ(
+    0,
+    rayOrigin.x,
+    rayOrigin.y,
+    rayOrigin.z
+  );
+
+  rp.setXYZ(
+    1,
+    padCursor.position.x,
+    padCursor.position.y,
+    padCursor.position.z
+  );
+
   rp.needsUpdate = true;
 
   if (padGrab && !padWas) {
     let best = 0.26;
-    for (let i = 0; i < cubes.length; i++) {
-      const d = cubes[i].position.distanceTo(padCursor.position);
-      if (d < best) { best = d; padHeld = cubes[i]; }
+
+    for (let i=0;i<cubes.length;i++) {
+      const d = cubes[i].position.distanceTo(
+        padCursor.position
+      );
+
+      if (d<best) {
+        best = d;
+        padHeld = cubes[i];
+      }
     }
-    if (padHeld) padOffset.subVectors(padHeld.position, padCursor.position);
+
+    if (padHeld) {
+      padOffset.subVectors(
+        padHeld.position,
+        padCursor.position
+      );
+    }
   }
+
   if (!padGrab) padHeld = null;
-  if (padHeld) padHeld.position.addVectors(padCursor.position, padOffset);
+
+  if (padHeld) {
+    padHeld.position.addVectors(
+      padCursor.position,
+      padOffset
+    );
+  }
+
   padWas = padGrab;
 }
 
+// RESIZE
+
 function resize() {
-  renderer.setSize(innerWidth, innerHeight);
-  const aspect = (innerWidth / 2) / innerHeight;
-  cams.forEach(c => { c.aspect = aspect; c.updateProjectionMatrix(); });
+  renderer.setSize(innerWidth,innerHeight);
+
+  const aspect = (innerWidth/2)/innerHeight;
+
+  cams.forEach(c => {
+    c.aspect = aspect;
+    c.updateProjectionMatrix();
+  });
 }
-addEventListener('resize', resize);
+
+addEventListener('resize',resize);
 resize();
 
+// ==================================
+// MAIN LOOP
+// ==================================
+
 let prevT = performance.now();
+
 renderer.setAnimationLoop(() => {
   const now = performance.now();
-  const dt = Math.min(0.05, (now - prevT) / 1000);
-  prevT = now;
-  const alpha = 1 - Math.exp(-26 * dt);
 
-  // Плавный поворот головы
-  curYaw += (gyroYaw - curYaw) * alpha;
-  curPitch += (gyroPitch - curPitch) * alpha;
+  const dt = Math.min(
+    0.05,
+    (now-prevT)/1000
+  );
+
+  prevT = now;
+
+  // Плавное циклическое сглаживание
+  // ВАЖНО: используем кратчайшую разницу углов
+
+  const yawSmooth = 1-Math.exp(-9*dt);
+  const pitchSmooth = 1-Math.exp(-10*dt);
+
+  curYaw += wrapDeg(gyroYaw-curYaw)*yawSmooth;
+  curPitch += (gyroPitch-curPitch)*pitchSmooth;
+
   head.rotation.order = 'YXZ';
+
   head.rotation.y = THREE.MathUtils.degToRad(curYaw);
-  head.rotation.x = THREE.MathUtils.degToRad(curPitch - 4);
+
+  head.rotation.x = THREE.MathUtils.degToRad(
+    curPitch-4
+  );
+
+  // FPS
 
   vrFrames++;
-  if (now - lastFpsT > 1000) { vrFps = Math.round(vrFrames * 1000 / (now - lastFpsT)); vrFrames = 0; lastFpsT = now; }
 
-  for (let i = 0; i < hands.length; i++) interactHand(hands[i], alpha, now);
-  interactPad(alpha, now);
+  if (now-lastFpsT>1000) {
+    vrFps = Math.round(
+      vrFrames*1000/(now-lastFpsT)
+    );
 
-  for (let i = 0; i < cubes.length; i++) {
+    vrFrames = 0;
+    lastFpsT = now;
+  }
+
+  // HANDS
+
+  const handAlpha = 1-Math.exp(-26*dt);
+
+  for (let i=0;i<hands.length;i++) {
+    interactHand(hands[i],handAlpha,now);
+  }
+
+  interactPad(handAlpha,now);
+
+  // CUBE HIGHLIGHT
+
+  for (let i=0;i<cubes.length;i++) {
     const c = cubes[i];
-    const nearPad = padCursor.visible && (padHeld === c || padCursor.position.distanceTo(c.position) < 0.22);
-    const nearHand = hands.some(h => h.lines.visible && (h.held === c || h.joints[8].position.distanceTo(c.position) < 0.18));
-    c.scale.setScalar((nearPad || nearHand) ? 1.18 : 1);
+
+    const nearPad =
+      padCursor.visible &&
+      (
+        padHeld===c ||
+        padCursor.position.distanceTo(c.position)<0.22
+      );
+
+    const nearHand = hands.some(h =>
+      h.lines.visible &&
+      (
+        h.held===c ||
+        h.joints[8].position.distanceTo(c.position)<0.18
+      )
+    );
+
+    c.scale.setScalar(
+      (nearPad||nearHand)?1.18:1
+    );
   }
 
-  // Постоянно отправляем состояние на ПК-монитор (кубики, курсор, угол головы, FPS)
-  if (ws && ws.readyState === 1 && now - lastStateT > 120 && ws.bufferedAmount < 4096) {
+  // SEND STATE TO PC
+
+  if (
+    ws &&
+    ws.readyState===1 &&
+    now-lastStateT>120 &&
+    ws.bufferedAmount<4096
+  ) {
     lastStateT = now;
-    const cs = cubes.map(c => [+c.position.x.toFixed(2), +c.position.y.toFixed(2), +c.position.z.toFixed(2)]);
+
+    const cs = cubes.map(c => [
+      +c.position.x.toFixed(2),
+      +c.position.y.toFixed(2),
+      +c.position.z.toFixed(2)
+    ]);
+
     const padState = padCursor.visible
-      ? [+padCursor.position.x.toFixed(2), +padCursor.position.y.toFixed(2), +padCursor.position.z.toFixed(2), padGrab ? 1 : 0]
+      ? [
+          +padCursor.position.x.toFixed(2),
+          +padCursor.position.y.toFixed(2),
+          +padCursor.position.z.toFixed(2),
+          padGrab?1:0
+        ]
       : null;
+
     const h0 = hands[0];
-    const handPos = (h0 && h0.lines.visible)
-      ? [+h0.joints[9].position.x.toFixed(2), +h0.joints[9].position.y.toFixed(2), +h0.joints[9].position.z.toFixed(2), h0.pinch ? 1 : 0]
+
+    const handPos = (
+      h0 && h0.lines.visible
+    )
+      ? [
+          +h0.joints[9].position.x.toFixed(2),
+          +h0.joints[9].position.y.toFixed(2),
+          +h0.joints[9].position.z.toFixed(2),
+          h0.pinch?1:0
+        ]
       : null;
-    ws.send(JSON.stringify({ vr: { fps: vrFps, yaw: Math.round(curYaw), cubes: cs, pad: padState, hand: handPos } }));
+
+    ws.send(JSON.stringify({
+      vr:{
+        fps:vrFps,
+        yaw:Math.round(curYaw),
+        cubes:cs,
+        pad:padState,
+        hand:handPos
+      }
+    }));
   }
 
-  const w = innerWidth / 2;
+  // STEREO RENDER
+
+  const w = innerWidth/2;
+
   renderer.setScissorTest(true);
-  for (let i = 0; i < 2; i++) {
-    renderer.setViewport(i * w, 0, w, innerHeight);
-    renderer.setScissor(i * w, 0, w, innerHeight);
-    renderer.render(scene, cams[i]);
+
+  for (let i=0;i<2;i++) {
+    renderer.setViewport(
+      i*w,0,w,innerHeight
+    );
+
+    renderer.setScissor(
+      i*w,0,w,innerHeight
+    );
+
+    renderer.render(scene,cams[i]);
   }
 });
 
+// ==================================
+// START VR
+// ==================================
+
 const button = document.getElementById('go');
+
 button.onclick = async () => {
-  if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-    try { await DeviceOrientationEvent.requestPermission(); } catch (e) {}
+
+  if (
+    typeof DeviceOrientationEvent!=='undefined' &&
+    typeof DeviceOrientationEvent.requestPermission==='function'
+  ) {
+    try {
+      const permission =
+        await DeviceOrientationEvent.requestPermission();
+
+      if (permission!=='granted') {
+        status('Нет разрешения на гироскоп');
+        return;
+      }
+
+    } catch(e) {
+      status('Ошибка доступа к гироскопу');
+      return;
+    }
   }
+
   try {
     await document.documentElement.requestFullscreen();
-    await screen.orientation.lock('landscape');
-  } catch (e) {}
+  } catch(e) {
+    console.warn('Fullscreen unavailable',e);
+  }
+
+  try {
+    if (screen.orientation && screen.orientation.lock) {
+      await screen.orientation.lock('landscape');
+    }
+  } catch(e) {
+    console.warn('Orientation lock unavailable',e);
+  }
+
   recenterHead();
-  if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
+
+  if (navigator.wakeLock) {
+    navigator.wakeLock.request('screen').catch(()=>{});
+  }
+
   button.hidden = true;
+
+  status('VR запущен. Смотри прямо и поверни голову.');
 };
-document.addEventListener('fullscreenchange', () => button.hidden = !!document.fullscreenElement);
+
+document.addEventListener('fullscreenchange',()=>{
+  button.hidden = !!document.fullscreenElement;
+});
+
 status('Нажми «Начать VR»');
+
 connect();
+
 </script>
+</body>
 </html>
