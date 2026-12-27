@@ -6,20 +6,22 @@
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#fff;font:14px sans-serif;touch-action:none}
 canvas{display:block}
-.st{position:fixed;top:18%;width:50%;text-align:center;pointer-events:none}
+.st{position:fixed;top:14%;width:50%;text-align:center;pointer-events:none;text-shadow:0 1px 4px #000}
 #r{left:50%}
-button{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);padding:14px 22px;font-size:18px;background:#ffd23f;border:0;border-radius:8px}
+button{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);padding:14px 22px;font-size:18px;background:#ffd23f;color:#000;border:0;border-radius:8px;font-weight:600}
 </style>
 <div class="st" id="l"></div><div class="st" id="r"></div>
 <button id="go">Начать VR / Полный экран</button>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-// Настройки под ваш стол и очки
-const FRONT = 1;       // 1: камера перед вами и смотрит на вас; -1: камера позади вас
-const SPAN = 1.0;      // ширина зоны движения руки, м
-const PALM_AT_MID = 0.18, DEPTH_K = 2.5;  // калибровка глубины
-const EYE = 0.032;     // половина расстояния между глазами
-const RES = 1;         // 0.75, если тормозит
+// Широкая зона движения и комфортный обзор
+const SPAN_X = 1.45;
+const SPAN_Y = 1.15;
+const DEPTH_K = 1.7;
+const EYE = 0.032;
+const RES = 1; // поставь 0.75, если подлагивает рендер
+
+const cfg = { front: 1, mirror: 1, invZ: 1, cx: 0.5, cy: 0.5, cs: 0.16 };
 
 const status = t => document.getElementById('l').textContent = document.getElementById('r').textContent = t;
 if (!window.THREE) status('Three.js не загрузился. Нужен интернет.');
@@ -28,26 +30,28 @@ const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'h
 renderer.setPixelRatio(RES);
 document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x10243a);
-scene.add(new THREE.GridHelper(6, 12, 0x6fa8dc, 0x35577a));
+scene.background = new THREE.Color(0x0d1f33);
+scene.add(new THREE.GridHelper(8, 16, 0x6fa8dc, 0x2b4b6b));
+
+// Более широкий угол обзора (85 вместо 75) и чуть выше взгляд
 const cams = [-EYE, EYE].map(x => {
-  const c = new THREE.PerspectiveCamera(75, 1, 0.05, 20);
-  c.position.set(x, 1.5, 0);
-  c.rotation.x = -0.15;
+  const c = new THREE.PerspectiveCamera(85, 1, 0.05, 25);
+  c.position.set(x, 1.45, 0);
+  c.rotation.x = -0.10;
   return c;
 });
 
-const box = new THREE.BoxGeometry(0.11, 0.11, 0.11);
+const box = new THREE.BoxGeometry(0.12, 0.12, 0.12);
 const cubes = [0xff5252, 0xffd23f, 0x4cff88, 0xd66bff].map((color, i) => {
   const m = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color }));
-  m.position.set((i - 1.5) * 0.22, 1.28, -0.65);
+  m.position.set((i - 1.5) * 0.25, 1.32, -0.72);
   m.add(new THREE.LineSegments(new THREE.EdgesGeometry(box), new THREE.LineBasicMaterial({ color: 0x000000 })));
   scene.add(m);
   return m;
 });
 
 const BONES = [0,1,1,2,2,3,3,4,0,5,5,6,6,7,7,8,5,9,9,10,10,11,11,12,9,13,13,14,14,15,15,16,13,17,0,17,17,18,18,19,19,20];
-const ball = new THREE.SphereGeometry(0.011, 6, 4);
+const ball = new THREE.SphereGeometry(0.014, 6, 4);
 const skin = new THREE.MeshBasicMaterial({ color: 0xffffff });
 const pink = new THREE.MeshBasicMaterial({ color: 0xff9f43 });
 const hands = [];
@@ -60,7 +64,7 @@ function makeHand() {
   });
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(BONES.length * 3), 3));
-  const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x8fe3ff }));
+  const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x7ae3ff }));
   lines.frustumCulled = false;
   scene.add(lines);
   return { joints, lines, target: joints.map(() => new THREE.Vector3()), seen: 0, pinch: false, held: null, offset: new THREE.Vector3() };
@@ -72,31 +76,35 @@ function show(h, on) {
 }
 
 function update(h, p, a) {
-  // размер ладони в кадре: чем больше, тем ближе к камере
-  const s = Math.max(0.03, Math.hypot(p[9][0] - p[0][0], (p[9][1] - p[0][1]) * a));
-  const k = 0.09 / s;  // реальная ладонь около 9 см
-  const x = FRONT * (0.5 - p[0][0]) * SPAN;
-  const y = 1.35 + (0.5 - p[0][1]) * a * SPAN;
-  const z = THREE.MathUtils.clamp(-0.6 - FRONT * (s - PALM_AT_MID) * DEPTH_K, -1.1, -0.25);
+  const s = Math.max(0.04, Math.hypot(p[9][0] - p[0][0], (p[9][1] - p[0][1]) * a));
+  const k = 0.095 / s; // масштаб реальной ладони ~9.5 см
+  const dirX = cfg.front * cfg.mirror;
+  // Привязка к центру ладони p[9], а не к запястью p[0] — рука всегда на уровне кубиков
+  const x = dirX * (cfg.cx - p[9][0]) * SPAN_X;
+  const y = 1.32 + (cfg.cy - p[9][1]) * a * SPAN_Y;
+  const z = THREE.MathUtils.clamp(-0.72 - cfg.front * cfg.invZ * (s - cfg.cs) * DEPTH_K, -1.10, -0.38);
+
   const fresh = performance.now() - h.seen > 500;
   p.forEach((q, i) => {
     h.target[i].set(
-      x - FRONT * (q[0] - p[0][0]) * k,
-      y - (q[1] - p[0][1]) * a * k,
-      z + FRONT * (q[2] - p[0][2]) * k);
+      x - dirX * (q[0] - p[9][0]) * k,
+      y - (q[1] - p[9][1]) * a * k,
+      z + cfg.front * cfg.invZ * (q[2] - p[9][2]) * k);
     if (fresh) h.joints[i].position.copy(h.target[i]);
   });
   const d = Math.hypot(p[4][0] - p[8][0], (p[4][1] - p[8][1]) * a, p[4][2] - p[8][2]) / s;
-  h.pinch = d < (h.pinch ? 0.55 : 0.35);  // гистерезис против дрожания
+  h.pinch = d < (h.pinch ? 0.55 : 0.35);
   h.seen = performance.now();
 }
 
 function connect() {
   const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?role=vr');
-  ws.onopen = () => status('Подключено к ПК, жду камеру...');
-  ws.onclose = () => { status('Нет связи с ПК, переподключаюсь...'); setTimeout(connect, 2000); };
+  ws.onopen = () => status('Подключено, жду камеру...');
+  ws.onclose = () => { status('Нет связи с сервером, переподключаюсь...'); setTimeout(connect, 1500); };
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
+    if (m.cfg) Object.assign(cfg, m.cfg);
+    if (!m.h) return;
     m.h.forEach((p, i) => update(hands[i] || (hands[i] = makeHand()), p, m.a));
     status(m.h.length ? '' : 'Камера работает, руку не видно');
   };
@@ -104,16 +112,17 @@ function connect() {
 
 const mid = new THREE.Vector3();
 function interact(h) {
-  const on = performance.now() - h.seen < 500;
+  const on = performance.now() - h.seen < 600;
   show(h, on);
   if (!on) { h.held = null; h.pinch = false; h.was = false; return; }
   const pos = h.lines.geometry.attributes.position;
-  h.joints.forEach((j, i) => j.position.lerp(h.target[i], 0.35));
+  // Быстрое сглаживание (0.72 вместо вялых 0.35) — почти без задержки
+  h.joints.forEach((j, i) => j.position.lerp(h.target[i], 0.72));
   BONES.forEach((b, i) => { const v = h.joints[b].position; pos.setXYZ(i, v.x, v.y, v.z); });
   pos.needsUpdate = true;
   mid.addVectors(h.joints[4].position, h.joints[8].position).multiplyScalar(0.5);
-  if (h.pinch && !h.was) {  // хватаем только в момент щипка
-    let best = 0.18;
+  if (h.pinch && !h.was) {
+    let best = 0.20;
     cubes.forEach(c => {
       const d = c.position.distanceTo(mid);
       if (d < best && !hands.some(o => o.held === c)) { best = d; h.held = c; }
@@ -135,7 +144,7 @@ resize();
 renderer.setAnimationLoop(() => {
   hands.forEach(interact);
   cubes.forEach(c => c.scale.setScalar(
-    hands.some(h => h.lines.visible && (h.held === c || h.joints[8].position.distanceTo(c.position) < 0.15)) ? 1.2 : 1));
+    hands.some(h => h.lines.visible && (h.held === c || h.joints[8].position.distanceTo(c.position) < 0.16)) ? 1.2 : 1));
   const w = innerWidth / 2;
   renderer.setScissorTest(true);
   cams.forEach((c, i) => {
@@ -155,7 +164,7 @@ button.onclick = async () => {
   button.hidden = true;
 };
 document.addEventListener('fullscreenchange', () => button.hidden = !!document.fullscreenElement);
-status('Подключение к ПК...');
+status('Подключение к серверу...');
 connect();
 </script>
 </html>
