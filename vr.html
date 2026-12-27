@@ -24,7 +24,7 @@ const SPAN_X = 1.25, SPAN_Y = 0.95, DEPTH_K = 1.35, MAX_DPR = 1.0;
 const cfg = {
   front: -1, mirror: 1, invZ: 1,
   cx: 0.5, cy: 0.5, cs: 0.16,
-  eye: 0.008, shift: -96, fov: 65, pred: 0, headTrack: 0
+  eye: 0.008, shift: -96, fov: 65, pred: 0, headTrack: 1
 };
 
 const status = t => document.getElementById('l').textContent = document.getElementById('r').textContent = t;
@@ -205,8 +205,9 @@ const q0 = new THREE.Quaternion();
 const eulerDev = new THREE.Euler();
 const rawQuat = new THREE.Quaternion();
 const tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
-let hasGyro = false, needRecenter = true;
+let hasGyro = false, hasMotionGyro = false, needRecenter = true;
 let lastRawYaw = null, targetYaw = 0, targetPitch = 0, curYaw = 0, curPitch = 0;
+let lastMotionT = 0;
 
 function wrapRad(a) {
   while (a > Math.PI) a -= Math.PI * 2;
@@ -214,12 +215,61 @@ function wrapRad(a) {
   return a;
 }
 
+function getScreenAngle() {
+  const a = (screen.orientation && typeof screen.orientation.angle === 'number')
+    ? screen.orientation.angle
+    : (window.orientation || 0);
+  return ((a % 360) + 360) % 360;
+}
+
+// Основной трекинг: чистый гироскоп (devicemotion) без компаса — не рвёт и не уводит в сторону
+function onDeviceMotion(e) {
+  const r = e.rotationRate;
+  if (!r || (r.alpha === null && r.beta === null && r.gamma === null)) return;
+  const now = performance.now();
+  if (!lastMotionT) { lastMotionT = now; return; }
+  const dt = Math.min(0.05, (now - lastMotionT) / 1000);
+  lastMotionT = now;
+  if (dt <= 0) return;
+
+  const angle = getScreenAngle();
+  let yawRate = 0, pitchRate = 0;
+  if (angle === 90) {
+    yawRate = -(r.beta || 0);
+    pitchRate = -(r.gamma || 0);
+  } else if (angle === 270) {
+    yawRate = (r.beta || 0);
+    pitchRate = (r.gamma || 0);
+  } else {
+    yawRate = (r.gamma || 0);
+    pitchRate = (r.beta || 0);
+  }
+
+  // Отсекаем аномальные скачки датчика и мелкий шум покоя (дрейф)
+  if (Math.abs(yawRate) > 400 || Math.abs(pitchRate) > 400) return;
+  if (Math.abs(yawRate) < 0.8) yawRate = 0;
+  if (Math.abs(pitchRate) < 0.8) pitchRate = 0;
+
+  if (needRecenter) {
+    targetYaw = 0; targetPitch = 0; curYaw = 0; curPitch = 0;
+    needRecenter = false;
+  } else {
+    targetYaw += THREE.MathUtils.degToRad(yawRate) * dt;
+    targetPitch = THREE.MathUtils.clamp(targetPitch + THREE.MathUtils.degToRad(pitchRate) * dt, -1.05, 1.05);
+  }
+  hasMotionGyro = true;
+  hasGyro = true;
+}
+window.addEventListener('devicemotion', onDeviceMotion);
+
+// Запасной вариант, если браузер не отдаёт rotationRate (жёстко отфильтрован от срывов компаса)
 function onDeviceOrient(e) {
+  if (hasMotionGyro) return;
   if (e.alpha === null || e.beta === null || e.gamma === null) return;
   const alpha = THREE.MathUtils.degToRad(e.alpha);
   const beta = THREE.MathUtils.degToRad(e.beta);
   const gamma = THREE.MathUtils.degToRad(e.gamma);
-  const orient = THREE.MathUtils.degToRad((screen.orientation && screen.orientation.angle) || window.orientation || 0);
+  const orient = THREE.MathUtils.degToRad(getScreenAngle());
 
   eulerDev.set(beta, alpha, -gamma, 'YXZ');
   rawQuat.setFromEuler(eulerDev);
@@ -234,15 +284,16 @@ function onDeviceOrient(e) {
   } else {
     const dy = wrapRad(tmpEuler.y - lastRawYaw);
     lastRawYaw = tmpEuler.y;
-    if (Math.abs(dy) < 0.26) {
-      targetYaw = THREE.MathUtils.clamp(targetYaw + dy, -1.25, 1.25);
-    }
+    if (Math.abs(dy) < 0.14) targetYaw += dy;
   }
-  targetPitch = THREE.MathUtils.clamp(tmpEuler.x, -0.65, 0.65);
+  targetPitch = THREE.MathUtils.clamp(tmpEuler.x, -0.95, 0.95);
   hasGyro = true;
 }
 window.addEventListener('deviceorientation', onDeviceOrient);
-function recenterHead() { needRecenter = true; curYaw = 0; curPitch = 0; targetYaw = 0; targetPitch = 0; }
+function recenterHead() {
+  needRecenter = true; lastRawYaw = null; lastMotionT = 0;
+  curYaw = 0; curPitch = 0; targetYaw = 0; targetPitch = 0;
+}
 
 let ws, vrFrames = 0, lastFpsT = performance.now(), vrFps = 0, lastStateT = 0;
 function connect() {
@@ -394,7 +445,7 @@ renderer.setAnimationLoop(() => {
     const padState = padCursor.visible
       ? [+padCursor.position.x.toFixed(2), +padCursor.position.y.toFixed(2), +padCursor.position.z.toFixed(2), padGrab ? 1 : 0]
       : null;
-    ws.send(JSON.stringify({ vr: { fps: vrFps, yaw: Math.round(THREE.MathUtils.radToDeg(head.rotation.y)), cubes: cs, hands: handList, pad: padState } }));
+    ws.send(JSON.stringify({ vr: { fps: vrFps, yaw: Math.round(THREE.MathUtils.radToDeg(wrapRad(head.rotation.y))), cubes: cs, hands: handList, pad: padState } }));
   }
 
   const w = (document.documentElement.clientWidth || innerWidth) / 2;
@@ -425,6 +476,9 @@ button.addEventListener('click', () => {
         }).catch(() => {});
       }
     } catch (e) {}
+  }
+  if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+    DeviceMotionEvent.requestPermission().catch(() => {});
   }
   if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
     DeviceOrientationEvent.requestPermission().catch(() => {});
