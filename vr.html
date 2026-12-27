@@ -153,7 +153,7 @@ function updateHand(h, f, a) {
   if (!f || f.length < 63) return;
   const now = performance.now();
   const dtPkt = h.lastPkt > 0 ? Math.min(0.25, Math.max(0.025, (now - h.lastPkt) / 1000)) : 0.06;
-  const fresh = now - h.seen > 450;
+  const fresh = now - h.seen > 1500;
 
   const px0 = f[0] / 1000, py0 = f[1] / 1000;
   const px9 = f[27] / 1000, py9 = f[28] / 1000, pz9 = f[29] / 1000;
@@ -318,7 +318,7 @@ function connect() {
         for (let i = 0; i < Math.min(2, m.h.length); i++) {
           if (m.h[i]) { updateHand(hands[i], m.h[i], a); seenAny = true; }
         }
-        status(seenAny ? '' : 'Рук не видно');
+        if (seenAny || performance.now() - Math.max(hands[0].seen, hands[1].seen) > 1800) status(seenAny ? '' : 'Рук не видно');
       }
     } catch (err) {}
   };
@@ -326,7 +326,7 @@ function connect() {
 
 const midWorld = new THREE.Vector3(), p4w = new THREE.Vector3(), p8w = new THREE.Vector3();
 function interactHand(h, alpha, now) {
-  const on = now - h.seen < 550;
+  const on = now - h.seen < 1800;
   h.group.visible = on;
   if (!on) { h.held = null; h.pinch = false; h.was = false; return; }
   const pos = h.lines.geometry.attributes.position;
