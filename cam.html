@@ -2,7 +2,7 @@
 <html lang="ru">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Камера рук</title>
+<title>Камера рук (2 руки)</title>
 <style>
 body{margin:0;padding:12px;background:#10243a;color:#fff;font:15px/1.4 sans-serif;text-align:center}
 video{width:260px;max-width:100%;border:2px solid #ffd23f;background:#000;border-radius:8px}
@@ -10,18 +10,18 @@ button{padding:11px 16px;font-size:15px;background:#ffd23f;color:#000;border:0;b
 button.sec{background:#24486e;color:#fff;border:1px solid #5c8bb8;font-weight:500;font-size:13px;padding:8px 11px}
 button.sec.on{background:#4cff88;color:#000;border-color:#4cff88}
 .row{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;margin-top:6px;align-items:center}
-.lbl{font-size:13px;color:#b8d7f5;min-width:96px}
+.lbl{font-size:13px;color:#b8d7f5;min-width:100px}
 p{margin:5px 0}
 #err{color:#ff8a80;white-space:pre-wrap}
 </style>
 <video id="video" playsinline muted autoplay></video><br>
-<button id="startBtn">Включить камеру</button>
+<button id="startBtn">Включить камеру (2 руки)</button>
 <div id="controls" hidden>
   <div class="row">
     <button class="sec" id="calBtn">Откалибровать центр</button>
+    <button class="sec on" id="frontBtn">Камера: на шлеме</button>
     <button class="sec on" id="mirrorBtn">Зеркало X: ВКЛ</button>
     <button class="sec" id="invZBtn">Глубина: ОБЫЧН.</button>
-    <button class="sec" id="frontBtn">Камера: передо мной</button>
   </div>
   <div class="row">
     <span class="lbl" id="ipdLbl">Глаза: 16 мм</span>
@@ -41,39 +41,106 @@ p{margin:5px 0}
 <p id="err"></p>
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
 <script>
-const MAX_HANDS = 1;
-const FACING = 'environment'; // поменяй на 'user' для фронтальной камеры
+const MAX_HANDS = 2;
+const FACING = 'environment'; // 'user' = фронталка
 const $ = id => document.getElementById(id);
 const fail = t => $('err').textContent = t;
 
 const cfg = {
-  front: 1,
+  front: -1,    // -1: камера закреплена на шлеме (смотрит от тебя), 1: стоит перед тобой на столе
   mirror: 1,
   invZ: 1,
   cx: 0.5,
   cy: 0.5,
   cs: 0.16,
-  eye: 0.016, // половина расстояния между глазами (меньше = не двоится!)
-  fov: 70     // угол обзора VR
+  eye: 0.016,
+  fov: 70,
+  pred: 75      // предугадывание рук в мс
 };
 
 let ws, started = false, lastPalm = null, frames = 0, lastFpsT = performance.now(), shownFps = 0;
+let pcConnected = false, lastPrevT = 0;
+const prevHands = [null, null]; // стабильное удержание ID для 2 рук (не путаются лево/право)
+const prevCanvas = document.createElement('canvas');
+prevCanvas.width = 160;
+prevCanvas.height = 120;
+const prevCtx = prevCanvas.getContext('2d');
 
-function sendCfg() {
+function updateUiFromCfg() {
+  $('mirrorBtn').textContent = 'Зеркало X: ' + (cfg.mirror === 1 ? 'ВКЛ' : 'ВЫКЛ');
+  $('mirrorBtn').classList.toggle('on', cfg.mirror === 1);
+  $('invZBtn').textContent = 'Глубина: ' + (cfg.invZ === -1 ? 'ИНВЕРТ' : 'ОБЫЧН.');
+  $('invZBtn').classList.toggle('on', cfg.invZ === -1);
+  $('frontBtn').textContent = 'Камера: ' + (cfg.front === -1 ? 'на шлеме' : 'на столе');
+  $('frontBtn').classList.toggle('on', cfg.front === -1);
   $('ipdLbl').textContent = 'Глаза: ' + Math.round(cfg.eye * 1000) + ' мм';
   $('fovLbl').textContent = 'Обзор: ' + cfg.fov + '°';
+}
+
+function sendCfg() {
+  updateUiFromCfg();
   if (ws && ws.readyState === 1) ws.send(JSON.stringify({ cfg }));
+}
+
+function calibrateNow() {
+  if (!lastPalm) { $('hand').textContent = 'Сначала покажи руку камере!'; return; }
+  cfg.cx = +lastPalm.x.toFixed(3);
+  cfg.cy = +lastPalm.y.toFixed(3);
+  cfg.cs = +lastPalm.s.toFixed(3);
+  sendCfg();
+  $('hand').textContent = 'Центр откалиброван!';
 }
 
 function connect() {
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?role=cam');
   ws.onopen = () => { $('link').textContent = 'Подключено к серверу'; sendCfg(); };
   ws.onclose = () => { $('link').textContent = 'Нет связи, переподключаюсь...'; setTimeout(connect, 1500); };
+  ws.onmessage = e => {
+    try {
+      const m = JSON.parse(e.data);
+      if (m.status) pcConnected = m.status.pc > 0;
+      if (m.cfg) { Object.assign(cfg, m.cfg); updateUiFromCfg(); }
+      if (m.cmd === 'calibrate') calibrateNow();
+    } catch (err) {}
+  };
+}
+
+// Сопоставляем новые руки с предыдущими, чтобы они не менялись местами при скрещивании
+function matchHands(list) {
+  const out = [null, null];
+  if (!list.length) return out;
+  if (list.length === 1) {
+    const p = list[0][9];
+    if (prevHands[0] && prevHands[1]) {
+      const d0 = Math.hypot(p.x - prevHands[0].x, p.y - prevHands[0].y);
+      const d1 = Math.hypot(p.x - prevHands[1].x, p.y - prevHands[1].y);
+      const idx = d1 < d0 ? 1 : 0;
+      out[idx] = list[0];
+      prevHands[idx] = { x: p.x, y: p.y };
+    } else {
+      out[0] = list[0];
+      prevHands[0] = { x: p.x, y: p.y };
+    }
+    return out;
+  }
+  const p0 = list[0][9], p1 = list[1][9];
+  if (prevHands[0] && prevHands[1]) {
+    const stay = Math.hypot(p0.x - prevHands[0].x, p0.y - prevHands[0].y) + Math.hypot(p1.x - prevHands[1].x, p1.y - prevHands[1].y);
+    const swap = Math.hypot(p1.x - prevHands[0].x, p1.y - prevHands[0].y) + Math.hypot(p0.x - prevHands[1].x, p0.y - prevHands[1].y);
+    if (swap < stay) { out[0] = list[1]; out[1] = list[0]; }
+    else { out[0] = list[0]; out[1] = list[1]; }
+  } else {
+    // По умолчанию: левее в кадре — индекс 0, правее — индекс 1
+    if (p0.x <= p1.x) { out[0] = list[0]; out[1] = list[1]; }
+    else { out[0] = list[1]; out[1] = list[0]; }
+  }
+  prevHands[0] = { x: out[0][9].x, y: out[0][9].y };
+  prevHands[1] = { x: out[1][9].x, y: out[1][9].y };
+  return out;
 }
 
 async function openCamera() {
   try {
-    // 256x192 — почти вдвое быстрее MediaPipe на телефоне
     return await navigator.mediaDevices.getUserMedia({
       audio: false,
       video: { width: { ideal: 256 }, height: { ideal: 192 }, facingMode: FACING, frameRate: { ideal: 30 } }
@@ -107,7 +174,7 @@ async function start() {
   }
 
   try {
-    $('model').textContent = 'Загрузка модели...';
+    $('model').textContent = 'Загрузка модели (2 руки)...';
     const hands = new Hands({ locateFile: f => 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/' + f });
     hands.setOptions({ maxNumHands: MAX_HANDS, modelComplexity: 0, minDetectionConfidence: 0.5, minTrackingConfidence: 0.4 });
     hands.onResults(r => {
@@ -119,26 +186,46 @@ async function start() {
         frames = 0; lastFpsT = now;
       }
       const a = video.videoWidth ? video.videoHeight / video.videoWidth : 0.75;
-      if (list.length) {
-        const p = list[0];
-        lastPalm = { x: p[9].x, y: p[9].y, s: Math.max(0.04, Math.hypot(p[9].x - p[0].x, (p[9].y - p[0].y) * a)) };
-        $('hand').textContent = 'Руку вижу (' + shownFps + ' FPS)';
+      const matched = matchHands(list);
+      const primary = matched[0] || matched[1];
+      if (primary) {
+        lastPalm = {
+          x: primary[9].x,
+          y: primary[9].y,
+          s: Math.max(0.04, Math.hypot(primary[9].x - primary[0].x, (primary[9].y - primary[0].y) * a))
+        };
+        $('hand').textContent = 'Вижу рук: ' + list.length + ' (' + shownFps + ' FPS)';
       } else {
-        $('hand').textContent = 'Покажите руку камере (' + shownFps + ' FPS)';
+        $('hand').textContent = 'Покажите руки камере (' + shownFps + ' FPS)';
       }
-      if (!ws || ws.readyState !== 1 || ws.bufferedAmount > 0 || !video.videoWidth) return;
-      // Компактный пакет: только координаты в целых 0..1000 (в ~2 раза меньше трафика!)
-      const h = list.map(p => {
-        const flat = [];
-        for (let i = 0; i < 21; i++) {
-          flat.push(Math.round(p[i].x * 1000), Math.round(p[i].y * 1000), Math.round(p[i].z * 1000));
+
+      if (!ws || ws.readyState !== 1 || !video.videoWidth) return;
+
+      if (ws.bufferedAmount === 0) {
+        const h = [];
+        for (let hi = 0; hi < 2; hi++) {
+          const p = matched[hi];
+          if (!p) { h.push(null); continue; }
+          const flat = new Array(63);
+          for (let i = 0; i < 21; i++) {
+            const j = i * 3;
+            flat[j] = Math.round(p[i].x * 1000);
+            flat[j + 1] = Math.round(p[i].y * 1000);
+            flat[j + 2] = Math.round(p[i].z * 1000);
+          }
+          h.push(flat);
         }
-        return flat;
-      });
-      ws.send(JSON.stringify({ a: Math.round(a * 1000), h }));
+        ws.send(JSON.stringify({ a: Math.round(a * 1000), fps: shownFps, t: Math.round(now), h }));
+      }
+
+      if (pcConnected && now - lastPrevT > 350 && ws.bufferedAmount < 4096) {
+        lastPrevT = now;
+        prevCtx.drawImage(video, 0, 0, prevCanvas.width, prevCanvas.height);
+        ws.send(JSON.stringify({ preview: prevCanvas.toDataURL('image/jpeg', 0.38) }));
+      }
     });
     await hands.initialize();
-    $('model').textContent = 'Модель готова';
+    $('model').textContent = 'Модель готова (2 руки)';
     let busy = false;
     async function tick() {
       if (!busy && video.readyState >= 2) {
@@ -155,31 +242,10 @@ async function start() {
   }
 }
 
-$('calBtn').onclick = () => {
-  if (!lastPalm) { $('hand').textContent = 'Сначала покажи руку камере!'; return; }
-  cfg.cx = +lastPalm.x.toFixed(3);
-  cfg.cy = +lastPalm.y.toFixed(3);
-  cfg.cs = +lastPalm.s.toFixed(3);
-  sendCfg();
-  $('hand').textContent = 'Центр откалиброван!';
-};
-$('mirrorBtn').onclick = () => {
-  cfg.mirror *= -1;
-  $('mirrorBtn').textContent = 'Зеркало X: ' + (cfg.mirror === 1 ? 'ВКЛ' : 'ВЫКЛ');
-  $('mirrorBtn').classList.toggle('on', cfg.mirror === 1);
-  sendCfg();
-};
-$('invZBtn').onclick = () => {
-  cfg.invZ *= -1;
-  $('invZBtn').textContent = 'Глубина: ' + (cfg.invZ === -1 ? 'ИНВЕРТ' : 'ОБЫЧН.');
-  $('invZBtn').classList.toggle('on', cfg.invZ === -1);
-  sendCfg();
-};
-$('frontBtn').onclick = () => {
-  cfg.front *= -1;
-  $('frontBtn').textContent = 'Камера: ' + (cfg.front === 1 ? 'передо мной' : 'за спиной / на очках');
-  sendCfg();
-};
+$('calBtn').onclick = calibrateNow;
+$('mirrorBtn').onclick = () => { cfg.mirror *= -1; sendCfg(); };
+$('invZBtn').onclick = () => { cfg.invZ *= -1; sendCfg(); };
+$('frontBtn').onclick = () => { cfg.front *= -1; sendCfg(); };
 $('ipdM').onclick = () => { cfg.eye = Math.max(0, +(cfg.eye - 0.004).toFixed(3)); sendCfg(); };
 $('ipdP').onclick = () => { cfg.eye = Math.min(0.04, +(cfg.eye + 0.004).toFixed(3)); sendCfg(); };
 $('fovM').onclick = () => { cfg.fov = Math.max(55, cfg.fov - 5); sendCfg(); };
