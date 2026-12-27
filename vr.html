@@ -24,7 +24,7 @@ const SPAN_X = 1.25, SPAN_Y = 0.95, DEPTH_K = 1.35, MAX_DPR = 1.0;
 const cfg = {
   front: -1, mirror: 1, invZ: 1,
   cx: 0.5, cy: 0.5, cs: 0.16,
-  eye: 0.008, shift: 0, fov: 65, pred: 0, headTrack: 0
+  eye: 0.008, shift: -96, fov: 65, pred: 0, headTrack: 0
 };
 
 const status = t => document.getElementById('l').textContent = document.getElementById('r').textContent = t;
@@ -399,7 +399,7 @@ renderer.setAnimationLoop(() => {
 
   const w = (document.documentElement.clientWidth || innerWidth) / 2;
   const h = document.documentElement.clientHeight || innerHeight;
-  const sh = cfg.shift || 0;
+  const sh = cfg.shift ?? -96;
   renderer.setScissorTest(true);
   for (let i = 0; i < 2; i++) {
     const vx = i * w + (i === 0 ? -sh : sh);
