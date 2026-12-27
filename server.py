@@ -7,11 +7,12 @@ PAGES = {
     "/": "vr.html",
     "/vr.html": "vr.html",
     "/cam.html": "cam.html",
+    "/pad.html": "pad.html",
     "/solo.html": "solo.html",
     "/pc.html": "pc.html",
 }
 
-clients = {"cam": set(), "vr": set(), "pc": set()}
+clients = {"cam": set(), "pad": set(), "vr": set(), "pc": set()}
 last_cfg = None
 
 def set_nodelay(writer):
@@ -32,7 +33,7 @@ def frame(data, op=1):
         head = bytes([0x80 | op, 127]) + struct.pack(">Q", n)
     return head + data
 
-def send_raw(writer, payload_bytes, max_buf=4096):
+def send_raw(writer, payload_bytes, max_buf=16384):
     try:
         if writer.transport.get_write_buffer_size() < max_buf:
             writer.write(payload_bytes)
@@ -45,12 +46,13 @@ def broadcast_status():
     msg = json.dumps({
         "status": {
             "cam": len(clients["cam"]),
+            "pad": len(clients["pad"]),
             "vr": len(clients["vr"]),
             "pc": len(clients["pc"]),
         }
     }).encode("utf-8")
     out = frame(msg)
-    for group in ("pc", "cam"):
+    for group in ("pc", "cam", "pad", "vr"):
         for w in list(clients[group]):
             if not send_raw(w, out, max_buf=16384):
                 clients[group].discard(w)
@@ -66,7 +68,7 @@ async def websocket(reader, writer, key, role):
                   "Connection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n" % accept).encode())
     await writer.drain()
     clients[role].add(writer)
-    if last_cfg and role in ("vr", "cam", "pc"):
+    if last_cfg:
         send_raw(writer, frame(last_cfg), max_buf=16384)
     print("Подключён:", role, flush=True)
     broadcast_status()
@@ -94,28 +96,39 @@ async def websocket(reader, writer, key, role):
 
             out = frame(data)
 
+            # Команды и настройки всегда доходят до всех нужных устройств
+            if b'"cfg"' in data:
+                last_cfg = data
+                for group in ("vr", "cam", "pc", "pad"):
+                    for w in list(clients[group]):
+                        if w is not writer:
+                            send_raw(w, out, max_buf=16384)
+                continue
+
+            if b'"cmd"' in data:
+                for group in ("vr", "cam", "pc", "pad"):
+                    for w in list(clients[group]):
+                        if w is not writer:
+                            send_raw(w, out, max_buf=16384)
+                continue
+
             if role == "cam":
-                # Превью-картинка идёт только на ПК, не тормозим VR
                 if b'"preview"' in data:
                     for w in list(clients["pc"]):
                         send_raw(w, out, max_buf=32768)
                 else:
-                    if b'"cfg"' in data:
-                        last_cfg = data
                     for w in list(clients["vr"]):
                         send_raw(w, out, max_buf=2048)
                     for w in list(clients["pc"]):
                         send_raw(w, out, max_buf=8192)
 
-            elif role == "pc":
-                if b'"cfg"' in data:
-                    last_cfg = data
-                for group in ("vr", "cam"):
-                    for w in list(clients[group]):
-                        send_raw(w, out, max_buf=16384)
+            elif role == "pad":
+                for w in list(clients["vr"]):
+                    send_raw(w, out, max_buf=2048)
+                for w in list(clients["pc"]):
+                    send_raw(w, out, max_buf=8192)
 
             elif role == "vr":
-                # Состояние кубиков и FPS идёт только на ПК
                 for w in list(clients["pc"]):
                     send_raw(w, out, max_buf=8192)
     finally:
@@ -133,6 +146,8 @@ async def handle(reader, writer):
         if path == "/ws" and "sec-websocket-key" in headers:
             if "role=cam" in query:
                 role = "cam"
+            elif "role=pad" in query:
+                role = "pad"
             elif "role=pc" in query:
                 role = "pc"
             else:
@@ -157,7 +172,7 @@ async def handle(reader, writer):
 
 async def main():
     server = await asyncio.start_server(handle, "0.0.0.0", PORT)
-    print(f"Сервер запущен на 0.0.0.0:{PORT} (HTTP, TCP_NODELAY, PC-монитор)", flush=True)
+    print(f"Сервер запущен на 0.0.0.0:{PORT} (HTTP, TCP_NODELAY, Pad+VR+PC)", flush=True)
     async with server:
         await server.serve_forever()
 
