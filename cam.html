@@ -54,8 +54,9 @@ const cfg = {
   cx: 0.5,
   cy: 0.5,
   cs: 0.16,
-  eye: 0.010,
-  fov: 70,
+  eye: 0.008,
+  shift: -96,
+  fov: 65,
   pred: 0,
   headTrack: 1,
   rot: 0        // 0, 90, 180, 270 — поворот кадра камеры
@@ -65,31 +66,45 @@ let ws, started = false, lastPalm = null, frames = 0, lastFpsT = performance.now
 let pcConnected = false, lastPrevT = 0;
 const prevHands = [null, null];
 
-// Канвас для поворота кадра перед распознаванием
-const rotCanvas = document.createElement('canvas');
-const rotCtx = rotCanvas.getContext('2d');
-const prevCanvas = document.createElement('canvas');
-prevCanvas.width = 160;
-prevCanvas.height = 120;
-const prevCtx = prevCanvas.getContext('2d');
+// Быстрый уменьшенный канвас для нейросети (держит высокий FPS)
+const AI_W = 256, AI_H = 192;
+const aiCanvas = document.createElement('canvas');
+aiCanvas.width = AI_W;
+aiCanvas.height = AI_H;
+const aiCtx = aiCanvas.getContext('2d', { alpha: false });
 
-function drawRotated(video) {
+// Отдельный чёткий канвас для превью на ПК (не тормозит трекинг рук)
+const PREV_LONG = 320, PREV_SHORT = 240;
+const prevCanvas = document.createElement('canvas');
+prevCanvas.width = PREV_LONG;
+prevCanvas.height = PREV_SHORT;
+const prevCtx = prevCanvas.getContext('2d', { alpha: false });
+
+function drawInto(canvas, ctx, video, targetLong, targetShort) {
   const rot = cfg.rot || 0;
-  const vw = video.videoWidth || 256;
-  const vh = video.videoHeight || 192;
-  if (rot === 90 || rot === 270) {
-    if (rotCanvas.width !== vh || rotCanvas.height !== vw) { rotCanvas.width = vh; rotCanvas.height = vw; }
-  } else {
-    if (rotCanvas.width !== vw || rotCanvas.height !== vh) { rotCanvas.width = vw; rotCanvas.height = vh; }
-  }
-  const cw = rotCanvas.width, ch = rotCanvas.height;
-  rotCtx.save();
-  rotCtx.clearRect(0, 0, cw, ch);
-  rotCtx.translate(cw / 2, ch / 2);
-  rotCtx.rotate(rot * Math.PI / 180);
-  rotCtx.drawImage(video, -vw / 2, -vh / 2, vw, vh);
-  rotCtx.restore();
-  return rotCanvas;
+  const vw = video.videoWidth || targetLong;
+  const vh = video.videoHeight || targetShort;
+  const swapped = (rot === 90 || rot === 270);
+  const cw = swapped ? targetShort : targetLong;
+  const ch = swapped ? targetLong : targetShort;
+  if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
+  const dw = swapped ? ch : cw;
+  const dh = swapped ? cw : ch;
+  ctx.save();
+  ctx.translate(cw / 2, ch / 2);
+  if (rot) ctx.rotate(rot * Math.PI / 180);
+  ctx.drawImage(video, -dw / 2, -dh / 2, dw, dh);
+  ctx.restore();
+  return canvas;
+}
+
+function sendPreviewIfDue(video) {
+  if (!pcConnected || !ws || ws.readyState !== 1 || !video.videoWidth) return;
+  const now = performance.now();
+  if (now - lastPrevT < 120 || ws.bufferedAmount > 24000) return;
+  lastPrevT = now;
+  drawInto(prevCanvas, prevCtx, video, PREV_LONG, PREV_SHORT);
+  ws.send(JSON.stringify({ preview: prevCanvas.toDataURL('image/jpeg', 0.62) }));
 }
 
 function updateUiFromCfg() {
@@ -166,7 +181,7 @@ async function openCamera() {
   try {
     return await navigator.mediaDevices.getUserMedia({
       audio: false,
-      video: { width: { ideal: 256 }, height: { ideal: 192 }, facingMode: FACING, frameRate: { ideal: 30 } }
+      video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: FACING, frameRate: { ideal: 30, max: 60 } }
     });
   } catch (e) {
     return await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
@@ -244,27 +259,33 @@ async function start() {
         ws.send(JSON.stringify({ a: Math.round(a * 1000), fps: shownFps, h }));
       }
 
-      if (pcConnected && now - lastPrevT > 350 && ws.bufferedAmount < 4096) {
-        lastPrevT = now;
-        prevCtx.drawImage(lastSrc, 0, 0, prevCanvas.width, prevCanvas.height);
-        ws.send(JSON.stringify({ preview: prevCanvas.toDataURL('image/jpeg', 0.38) }));
-      }
+
     });
     await hands.initialize();
     $('model').textContent = 'Модель готова (2 руки)';
+    // Отдельный плавный цикл превью для ПК (не зависит от скорости нейросети)
+    setInterval(() => sendPreviewIfDue(video), 110);
+
     let busy = false;
-    async function tick() {
+    async function processFrame() {
       if (!busy && video.readyState >= 2) {
         busy = true;
         try {
-          lastSrc = (cfg.rot || 0) === 0 ? video : drawRotated(video);
+          lastSrc = drawInto(aiCanvas, aiCtx, video, AI_W, AI_H);
           await hands.send({ image: lastSrc });
         } catch (e) { fail('Ошибка распознавания: ' + e.message); }
         busy = false;
       }
-      requestAnimationFrame(tick);
+      scheduleNext();
     }
-    requestAnimationFrame(tick);
+    function scheduleNext() {
+      if ('requestVideoFrameCallback' in video) {
+        video.requestVideoFrameCallback(processFrame);
+      } else {
+        requestAnimationFrame(processFrame);
+      }
+    }
+    scheduleNext();
   } catch (e) {
     started = false;
     fail('Ошибка модели: ' + e.message);
