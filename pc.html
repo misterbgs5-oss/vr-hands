@@ -66,10 +66,9 @@ canvas {
 </style>
 
 <div id="topbar">
-  <div class="brand">VR Hands • Пульт ПК</div>
+  <div class="brand">VR Hands • Пульт ПК (2 руки)</div>
   <div class="badges">
     <div class="badge"><span class="dot" id="dotSrv"></span><span id="txtSrv">Сервер</span></div>
-    <div class="badge"><span class="dot" id="dotPad"></span><span id="txtPad">Джойстик</span></div>
     <div class="badge"><span class="dot" id="dotCam"></span><span id="txtCam">Камера</span></div>
     <div class="badge"><span class="dot" id="dotVr"></span><span id="txtVr">VR-очки</span></div>
     <button id="tileBtn">Выровнять окна</button>
@@ -78,7 +77,7 @@ canvas {
 
 <div id="desk">
   <div class="win" id="wVr" style="left:18px;top:18px;width:420px">
-    <div class="win-head"><span>VR-мир (живой монитор)</span><span id="vrFpsTop">Жду VR...</span></div>
+    <div class="win-head"><span>VR-мир (2 руки + кубики)</span><span id="vrFpsTop">Жду VR...</span></div>
     <div class="win-body">
       <canvas id="vrCanvas" width="396" height="270"></canvas>
       <div class="hint" id="vrLastMsg">Последний кадр от VR: нет данных</div>
@@ -89,7 +88,7 @@ canvas {
     <div class="win-head"><span>Экран камеры (клик = центр)</span><span id="camFpsTop">0 FPS</span></div>
     <div class="win-body">
       <canvas id="camCanvas" width="320" height="240" style="cursor:crosshair"></canvas>
-      <div class="hint">Кликни по экрану камеры, чтобы задать центр руки.</div>
+      <div class="hint">Кликни по экрану камеры, чтобы задать центр рук.</div>
     </div>
   </div>
 
@@ -102,15 +101,19 @@ canvas {
         <button id="calBtn">Калибровка камеры</button>
       </div>
       <div class="row">
+        <button id="frontBtn" class="on">Камера: на шлеме</button>
         <button id="mirrorBtn" class="on">Зеркало X: ВКЛ</button>
         <button id="invZBtn">Глубина: ОБЫЧН.</button>
-        <button id="frontBtn">Камера: передо мной</button>
       </div>
-      <div style="margin:8px 0">
+      <div style="margin:6px 0">
+        <label>Предугадывание рук (против задержки): <b id="predVal">75 мс</b></label>
+        <input type="range" id="predRange" min="0" max="180" step="5" value="75">
+      </div>
+      <div style="margin:6px 0">
         <label>Расстояние между глазами (против двоения): <b id="eyeVal">16 мм</b></label>
         <input type="range" id="eyeRange" min="0" max="40" step="2" value="16">
       </div>
-      <div style="margin:8px 0">
+      <div style="margin:6px 0">
         <label>Угол обзора VR (FOV): <b id="fovVal">70°</b></label>
         <input type="range" id="fovRange" min="55" max="100" step="5" value="70">
       </div>
@@ -124,7 +127,7 @@ canvas {
         <div class="stat-box"><div class="stat-val" id="sVr">—</div><div class="stat-lbl">VR FPS</div></div>
         <div class="stat-box"><div class="stat-val" id="sYaw">0°</div><div class="stat-lbl">Поворот головы</div></div>
         <div class="stat-box"><div class="stat-val" id="sCam">—</div><div class="stat-lbl">Камера FPS</div></div>
-        <div class="stat-box"><div class="stat-val" id="sPad">Нет</div><div class="stat-lbl">Джойстик</div></div>
+        <div class="stat-box"><div class="stat-val" id="sHands">0</div><div class="stat-lbl">Рук в кадре</div></div>
       </div>
     </div>
   </div>
@@ -132,13 +135,14 @@ canvas {
 
 <script>
 const $ = id => document.getElementById(id);
-const cfg = { front: 1, mirror: 1, invZ: 1, cx: 0.5, cy: 0.5, cs: 0.16, eye: 0.016, fov: 70 };
+const cfg = { front: -1, mirror: 1, invZ: 1, cx: 0.5, cy: 0.5, cs: 0.16, eye: 0.016, fov: 70, pred: 75 };
 const BONES = [0,1,1,2,2,3,3,4,0,5,5,6,6,7,7,8,5,9,9,10,10,11,11,12,9,13,13,14,14,15,15,16,13,17,0,17,17,18,18,19,19,20];
 const CUBE_COLORS = ['#ff5252', '#ffd23f', '#4cff88', '#d66bff'];
+const HAND_COLORS = ['#7ae3ff', '#d6a6ff'];
 
 let ws = null, topZ = 10, lastVrT = 0;
-let lastImg = new Image(), hasImg = false, lastHand = null;
-let lastVr = { fps: 0, yaw: 0, cubes: [[-0.42,1.32,-0.92],[-0.14,1.32,-0.92],[0.14,1.32,-0.92],[0.42,1.32,-0.92]], pad: null, hand: null };
+let lastImg = new Image(), hasImg = false, lastHands = [null, null];
+let lastVr = { fps: 0, yaw: 0, cubes: [[-0.45,1.32,-0.92],[-0.15,1.32,-0.92],[0.15,1.32,-0.92],[0.45,1.32,-0.92]], hands: [], pad: null };
 
 document.querySelectorAll('.win').forEach(win => {
   const head = win.querySelector('.win-head');
@@ -169,10 +173,13 @@ function syncUi() {
   $('mirrorBtn').classList.toggle('on', cfg.mirror === 1);
   $('invZBtn').textContent = 'Глубина: ' + (cfg.invZ === -1 ? 'ИНВЕРТ' : 'ОБЫЧН.');
   $('invZBtn').classList.toggle('on', cfg.invZ === -1);
-  $('frontBtn').textContent = 'Камера: ' + (cfg.front === 1 ? 'передо мной' : 'за спиной / на очках');
+  $('frontBtn').textContent = 'Камера: ' + (cfg.front === -1 ? 'на шлеме' : 'на столе');
+  $('frontBtn').classList.toggle('on', cfg.front === -1);
   const mm = Math.round(cfg.eye * 1000);
   $('eyeRange').value = mm; $('eyeVal').textContent = mm + ' мм';
   $('fovRange').value = cfg.fov; $('fovVal').textContent = cfg.fov + '°';
+  const pred = cfg.pred ?? 75;
+  $('predRange').value = pred; $('predVal').textContent = pred + ' мс';
 }
 
 function sendCfg() { syncUi(); if (ws && ws.readyState === 1) ws.send(JSON.stringify({ cfg })); }
@@ -194,19 +201,21 @@ function drawCam() {
   if (hasImg) camCtx.drawImage(lastImg, 0, 0, camCanvas.width, camCanvas.height);
   else {
     camCtx.fillStyle = '#5f84a8'; camCtx.font = '13px sans-serif'; camCtx.textAlign = 'center';
-    camCtx.fillText('Если используешь джойстик — камера не нужна', camCanvas.width / 2, camCanvas.height / 2);
+    camCtx.fillText('Жду видеопоток с телефона...', camCanvas.width / 2, camCanvas.height / 2);
   }
   const cx = cfg.cx * camCanvas.width, cy = cfg.cy * camCanvas.height;
   camCtx.strokeStyle = '#ffd23f'; camCtx.lineWidth = 1.5;
   camCtx.beginPath(); camCtx.moveTo(cx - 10, cy); camCtx.lineTo(cx + 10, cy); camCtx.moveTo(cx, cy - 10); camCtx.lineTo(cx, cy + 10); camCtx.stroke();
 
-  if (lastHand && lastHand.length >= 63) {
-    camCtx.strokeStyle = '#7ae3ff'; camCtx.lineWidth = 2;
+  for (let hi = 0; hi < 2; hi++) {
+    const h = lastHands[hi];
+    if (!h || h.length < 63) continue;
+    camCtx.strokeStyle = HAND_COLORS[hi]; camCtx.lineWidth = 2;
     camCtx.beginPath();
     for (let i = 0; i < BONES.length; i += 2) {
       const a = BONES[i] * 3, b = BONES[i + 1] * 3;
-      camCtx.moveTo(lastHand[a] / 1000 * camCanvas.width, lastHand[a + 1] / 1000 * camCanvas.height);
-      camCtx.lineTo(lastHand[b] / 1000 * camCanvas.width, lastHand[b + 1] / 1000 * camCanvas.height);
+      camCtx.moveTo(h[a] / 1000 * camCanvas.width, h[a + 1] / 1000 * camCanvas.height);
+      camCtx.lineTo(h[b] / 1000 * camCanvas.width, h[b + 1] / 1000 * camCanvas.height);
     }
     camCtx.stroke();
   }
@@ -230,19 +239,16 @@ function drawVr() {
       vrCtx.strokeStyle = '#000'; vrCtx.strokeRect(mapX(p[0]) - sz / 2, mapY(p[1]) - sz / 2, sz, sz);
     });
   }
-  if (lastVr.pad) {
-    const [px, py, pz, grab] = lastVr.pad;
-    vrCtx.fillStyle = grab ? '#4cff88' : '#7ae3ff';
-    vrCtx.beginPath(); vrCtx.arc(mapX(px), mapY(py), grab ? 13 : 9, 0, Math.PI * 2); vrCtx.fill();
-    vrCtx.strokeStyle = '#fff'; vrCtx.lineWidth = 2; vrCtx.stroke();
-  }
-  if (lastVr.hand) {
-    const [hx, hy, hz, pinch] = lastVr.hand;
-    vrCtx.fillStyle = pinch ? '#4cff88' : '#ff9f43';
-    vrCtx.beginPath(); vrCtx.arc(mapX(hx), mapY(hy), pinch ? 10 : 7, 0, Math.PI * 2); vrCtx.fill();
+  if (lastVr.hands) {
+    lastVr.hands.forEach((hp, i) => {
+      const [hx, hy, hz, pinch] = hp;
+      vrCtx.fillStyle = pinch ? '#4cff88' : HAND_COLORS[i % 2];
+      vrCtx.beginPath(); vrCtx.arc(mapX(hx), mapY(hy), pinch ? 12 : 8, 0, Math.PI * 2); vrCtx.fill();
+      vrCtx.strokeStyle = '#fff'; vrCtx.lineWidth = 1.5; vrCtx.stroke();
+    });
   }
   if (lastVrT > 0) {
-    $('vrLastMsg').textContent = 'Последний кадр от VR: ' + (Date.now() - lastVrT) + ' мс назад (yaw: ' + (lastVr.yaw || 0) + '°)';
+    $('vrLastMsg').textContent = 'Кадр от VR: ' + (Date.now() - lastVrT) + ' мс назад (yaw: ' + (lastVr.yaw || 0) + '°)';
   }
 }
 
@@ -254,7 +260,7 @@ function connect() {
   ws.onopen = () => { $('dotSrv').classList.add('on'); $('txtSrv').textContent = 'Сервер: OK'; };
   ws.onclose = () => {
     $('dotSrv').classList.remove('on'); $('txtSrv').textContent = 'Нет связи';
-    $('dotCam').classList.remove('on'); $('dotVr').classList.remove('on'); $('dotPad').classList.remove('on');
+    $('dotCam').classList.remove('on'); $('dotVr').classList.remove('on');
     setTimeout(connect, 1500);
   };
   ws.onmessage = e => {
@@ -262,22 +268,17 @@ function connect() {
       const m = JSON.parse(e.data);
       if (m.status) {
         $('dotCam').classList.toggle('on', m.status.cam > 0);
-        $('dotPad').classList.toggle('on', m.status.pad > 0);
         $('dotVr').classList.toggle('on', m.status.vr > 0);
         $('txtCam').textContent = 'Камера: ' + (m.status.cam > 0 ? 'ВКЛ' : 'ВЫКЛ');
-        $('txtPad').textContent = 'Джойстик: ' + (m.status.pad > 0 ? 'ВКЛ' : 'ВЫКЛ');
         $('txtVr').textContent = 'VR: ' + (m.status.vr > 0 ? 'ВКЛ' : 'ВЫКЛ');
-        $('sPad').textContent = m.status.pad > 0 ? 'ВКЛ' : 'Нет';
       }
       if (m.cfg) { Object.assign(cfg, m.cfg); syncUi(); }
       if (m.preview) { lastImg.onload = () => { hasImg = true; }; lastImg.src = m.preview; }
       if (m.h) {
-        lastHand = m.h.length ? m.h[0] : null;
+        lastHands = [m.h[0] || null, m.h[1] || null];
+        const count = (lastHands[0] ? 1 : 0) + (lastHands[1] ? 1 : 0);
+        $('sHands').textContent = count;
         if (m.fps !== undefined) { $('sCam').textContent = m.fps; $('camFpsTop').textContent = m.fps + ' FPS'; }
-      }
-      if (m.pad) {
-        lastVr.pad = [m.pad.x * 0.95, 1.32 + m.pad.y * 0.65, m.pad.z, m.pad.g];
-        $('sPad').textContent = m.pad.g ? 'ЗАХВАТ' : 'ВКЛ';
       }
       if (m.vr) {
         lastVr = m.vr;
@@ -298,6 +299,7 @@ $('invZBtn').onclick = () => { cfg.invZ *= -1; sendCfg(); };
 $('frontBtn').onclick = () => { cfg.front *= -1; sendCfg(); };
 $('eyeRange').oninput = e => { cfg.eye = +e.target.value / 1000; sendCfg(); };
 $('fovRange').oninput = e => { cfg.fov = +e.target.value; sendCfg(); };
+$('predRange').oninput = e => { cfg.pred = +e.target.value; sendCfg(); };
 
 syncUi();
 connect();
